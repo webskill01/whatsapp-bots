@@ -14,9 +14,19 @@ const isPaidJoinRow = m => Number(m.paidLast) !== 0;
 // keeps holding, since renewals only move billing further forward). A row where billing <= join is
 // an EXISTING member whose joinDate was hand-edited in the sheet to a recent/today's date (their
 // billing still reflects the real current cycle). Such rows must never be counted as new joins.
+// A real join writes the row that day. Imported rows with a join date typed ahead (sachin2:
+// 7 rows on 06-12-2026, never written since, 6 of them REMOVED) are not joins when it comes.
+// lastUpdated can be UTC ISO, so up to a day early still counts. Old imports have no
+// lastUpdated at all: those count only with a real cycle ahead (June rows bill a month out,
+// the bogus 06-12 ones bill 07-12).
+const writtenSinceJoin = (m, j) => {
+  const u = parseDate(toDDMMYYYY(m.lastUpdated || ''));
+  if (!u) return (parseDate(m.billingDate)?.getTime() ?? 0) - j.getTime() >= 20 * 864e5;
+  return u.getTime() >= j.getTime() - 864e5;
+};
 const hasForwardBilling = m => {
   const b = parseDate(m.billingDate), j = parseDate(m.joinDate);
-  return !!b && !!j && b.getTime() > j.getTime();
+  return !!b && !!j && b.getTime() > j.getTime() && writtenSinceJoin(m, j);
 };
 
 // Unified date extractor → always returns "DD-MM-YYYY" or null.

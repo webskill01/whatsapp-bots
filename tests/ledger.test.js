@@ -190,9 +190,23 @@ test('a direct-app join (₹149) goes into the LOG as its money in joining fees,
   const cfg = { botName: 'bot-x', joining: { fee: 90 }, renewal: { fullAmount: 90, referralAmount: 45 }, app: { price: 149 } };
   const d = '02-12-2026';
   const rows = [
-    { name: 'A', phone: '9000000001', status: 'ACTIVE', joinDate: d, billingDate: '01-01-2027', paidLast: 149, renewals: 0, appPaidUntil: '01-01-2027', refLog: 'direct app · paid us 02-12-2026' },
-    { name: 'B', phone: '9000000002', status: 'ACTIVE', joinDate: d, billingDate: '01-01-2027', paidLast: 90, renewals: 0 },
+    { name: 'A', phone: '9000000001', status: 'ACTIVE', joinDate: d, billingDate: '01-01-2027', paidLast: 149, renewals: 0, appPaidUntil: '01-01-2027', refLog: 'direct app · paid us 02-12-2026', lastUpdated: d },
+    { name: 'B', phone: '9000000002', status: 'ACTIVE', joinDate: d, billingDate: '01-01-2027', paidLast: 90, renewals: 0, lastUpdated: d },
   ];
   assert.equal(ledgerRowsFor(rows.slice(1), cfg, [d])[0].newJoined, 1);
   assert.equal(ledgerRowsFor(rows, cfg, [d])[0].newJoined, Math.round(239 / 90 * 100) / 100);
+});
+
+test('an imported row whose typed-ahead join date arrives is not a join that day', () => {
+  const cfg = { botName: 'bot-x', joining: { fee: 90 }, renewal: { fullAmount: 90, referralAmount: 45 } };
+  const d = '06-12-2026';
+  const row = { name: 'R', phone: '9000000003', status: 'REMOVED', joinDate: d, billingDate: '07-12-2026', paidLast: 100, renewals: 0 };
+  assert.equal(ledgerRowsFor([row], cfg, [d])[0].newJoined, 0);
+  assert.equal(ledgerRowsFor([{ ...row, status: 'ACTIVE', lastUpdated: '2026-12-05T20:00:00.000Z' }], cfg, [d])[0].newJoined, 1);
+});
+
+test('an old import with no write stamp still counts as a join when it bills a month out', () => {
+  const cfg = { botName: 'bot-x', joining: { fee: 90 }, renewal: { fullAmount: 90, referralAmount: 45 } };
+  const row = { name: 'J', phone: '9000000004', status: 'REMOVED', joinDate: '13-06-2026', billingDate: '13-07-2026', paidLast: 100, renewals: 0 };
+  assert.ok(ledgerRowsFor([row], cfg, ['13-06-2026'])[0].newJoined > 0);
 });

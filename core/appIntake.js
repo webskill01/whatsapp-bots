@@ -99,7 +99,8 @@ export function createAppIntake({ config, log, getSock, appSync, fleet, store, n
     save(st);
 
     // Reply first (in their chat, whatever the app says), at most once a day per person.
-    const replyKey = sender || msg.key.remoteJid;
+    // Hidden number: key on the template's number, so the LID chat and their PN chat share one reply a day.
+    const replyKey = sender || tpl.phone;
     // Marked replied only once a reply really went out: a failed app lookup (link due but
     // unknown) or a dropped socket used to burn the day's one reply silently (Aman, 05-12-2026).
     if (st.replied[replyKey] !== todayStr() && !pendingReply.has(replyKey)) {
@@ -122,7 +123,8 @@ export function createAppIntake({ config, log, getSock, appSync, fleet, store, n
       }, randomBetween(60_000, 300_000)).unref?.();
     }
 
-    const head = await intakeOne({ appPhone: tpl.phone, sender, name: tpl.name, profile: msg.pushName });
+    const lid = !sender && msg.key.remoteJid.endsWith('@lid') ? msg.key.remoteJid : null;
+    const head = await intakeOne({ appPhone: tpl.phone, sender, lid, name: tpl.name, profile: msg.pushName });
     // Routine intakes (live, added, contact saved, not paid yet) are log-only; Telegram only
     // gets the ones with a ⚠️. Same person resending: one note a day unless it changed.
     if (!head.includes('⚠️')) log.info(head.replace(/\n/g, ' · '));
@@ -155,12 +157,13 @@ export function createAppIntake({ config, log, getSock, appSync, fleet, store, n
 
   // The intake steps for one person, after the template (or by hand: `intake`). sender = the
   // WhatsApp number whose chat it is (contact saved there). Returns the Telegram text.
-  async function intakeOne({ appPhone, sender, name, profile }) {
+  async function intakeOne({ appPhone, sender, lid = null, name, profile }) {
     const lines = [];
     let row = null;
     try { row = await appSync.lookup(appPhone); }
     catch (err) { return `📥 ${appPhone} — app lookup failed (${err.message}), check by hand.`; }
-    if (!sender) lines.push('⚠️ sender number hidden (LID) — contact not saved');
+    // Hidden number (LID chat, no mapping): the name goes on the template's number + this chat.
+    if (!sender && !lid) lines.push('⚠️ sender number hidden (LID) — contact not saved');
     else if (sender !== appPhone) lines.push(`⚠️ wrote from ${sender}, template says ${appPhone} — reminders go to the sheet number`);
 
     const where = fleet ? await fleet.whereIs(appPhone) : [];
@@ -172,7 +175,7 @@ export function createAppIntake({ config, log, getSock, appSync, fleet, store, n
     // numbers from now on; their old row goes MOVED so that bot leaves them alone.
     const own = where.some(w => w.bot === config.botName);
     const movable = where.filter(w => moveFrom.has(w.bot) && w.member.status !== 'MOVED');
-    let added = !!load().contacts[sender || '']?.added;
+    let added = !!load().contacts[sender || appPhone]?.added;
     if (!own && (!where.length || movable.length)) {
       added = true;
       const until = appDate(row.expiresAt);
@@ -188,14 +191,14 @@ export function createAppIntake({ config, log, getSock, appSync, fleet, store, n
     }
 
     const tag = tagFor(where, config.botName, tags, added);
-    if (sender) {
+    if (sender || lid) {
       const full = contactName(name, row.expiresAt, tag);
       try {
         const sock = getSock();
         if (!sock) throw new Error('DM socket down');
-        await saveContact(sock, sender, full);
+        await saveContact(sock, sender || appPhone, full, sender ? undefined : lid);
         const now = load();
-        now.contacts[sender] = { name, tag, appPhone, saved: full, added, at: formatDateTime(new Date()) };
+        now.contacts[sender || appPhone] = { name, tag, appPhone, saved: full, added, at: formatDateTime(new Date()) };
         save(now);
         lines.push(`📇 saved as "${full}"`);
       } catch (err) { lines.push(`⚠️ contact not saved: ${err.message}`); }

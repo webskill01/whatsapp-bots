@@ -17,12 +17,13 @@ export async function saveContact(sock, phone, fullName) {
   await writeContact(sock, phone, fullName);
 }
 
-export async function writeContact(sock, phone, fullName) {
+// lidJid: pass the chat's own LID when the number behind it is hidden (no PN mapping).
+export async function writeContact(sock, phone, fullName, lidJid) {
   const pnJid = `91${phone}@s.whatsapp.net`;
   // A chat they opened can be on their LID (hidden number): without lidJid the name lands on
   // the number only and that chat stays unnamed (Anush, 02-12-2026).
-  const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(pnJid).catch(() => null);
-  const lidJid = lid ? `${lid.split('@')[0].split(':')[0]}@lid` : undefined;
+  const lid = lidJid || await sock.signalRepository?.lidMapping?.getLIDForPN?.(pnJid).catch(() => null);
+  lidJid = lid ? `${lid.split('@')[0].split(':')[0]}@lid` : undefined;
   await sock.addOrEditContact(pnJid, { fullName, firstName: fullName, saveOnPrimaryAddressbook: false, pnJid, ...(lidJid && { lidJid }) });
 }
 
