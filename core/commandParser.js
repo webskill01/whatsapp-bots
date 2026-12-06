@@ -732,7 +732,10 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
         case 'status':     return lookupH.handleStatus(mergePhoneFromStart(args));
 
         case 'digest':     return reportH.handleMorningDigest();
-        case 'summary':    return appMoney ? appH.handleSummary(args) : reportH.handleSummary(args);
+        case 'summary':
+          // Today's own row first, so a renewal since the last hourly write is in ALL BOTS too.
+          if (!args.length && !appMoney) await ledger?.writeToday().catch(err => log.warn(`⚠️  Pre-summary ledger write failed: ${err.message}`));
+          return appMoney ? appH.handleSummary(args) : reportH.handleSummary(args);
         case 'stats':      return reportH.handleStats();
         case 'revenue':    return appMoney ? appH.handleRevenue(args) : reportH.handleRevenue();
         case 'platform':   return appH ? appH.handlePlatform(mergePhoneFromStart(args)) : noApp();

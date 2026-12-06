@@ -98,7 +98,9 @@ export function createScheduler(config, log) {
     register(schedule.groupScan || '0 */6 * * *', 'group-scan', tasks.groupScan);
     // bot-nitin: ALL_NUMBERS app columns, 40 min after the scans so all four GROUPS tabs are fresh.
     register(schedule.allNumbers || '40 */6 * * *', 'all-numbers', tasks.allNumbers);
-    register(schedule.ledgerWrite || '0 21 * * *', 'ledger-write', tasks.ledgerWrite);
+    // Hourly (the 21:00 pass is still one of them): a renewal at 22:36 sat out of every bot's
+    // ALL BOTS line until the 5 AM reconcile (Arshdeep, 06-12-2026). A diff, so most runs write nothing.
+    register(schedule.ledgerWrite || '0 * * * *', 'ledger-write', tasks.ledgerWrite);
     register(schedule.ledgerReconcile || '0 5 * * *', 'ledger-reconcile', tasks.ledgerReconcile);
     log.info(`⏰ Scheduler started — ${jobs.length} jobs active`);
   }
