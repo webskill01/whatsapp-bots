@@ -226,3 +226,17 @@ test('kickall({ appOnly }) removes lapsed app plans with no ACTIVE row from paid
   assert.match(bare.kickall({ appOnly: true }), /No expired app plans/);
   fs.rmSync(botDir, { recursive: true, force: true });
 });
+
+test('removal list leaves out members a fresh scan finds in no group, and names them apart', () => {
+  const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-'));
+  const store = makeStore([makeMember('9000000001'), makeMember('9000000002')]);
+  const scan = { atMs: () => Date.now(), hidden: () => 0, phones: () => new Map([['9000000001', 1]]), free: () => new Set() };
+  const engine = createRemovalEngine(makeConfig(botDir), log, () => null, store, () => [], null, { getScan: () => scan });
+  const reply = engine.handleRemoval();
+  assert.match(reply, /\(1 members\)/);
+  assert.match(reply, /Already out of the groups[^]*9000000002/);
+  // A scan with hidden numbers can't prove anyone left: both stay listed.
+  const partial = createRemovalEngine(makeConfig(botDir), log, () => null, store, () => [], null, { getScan: () => ({ ...scan, hidden: () => 3 }) });
+  assert.match(partial.handleRemoval(), /\(2 members\)/);
+  fs.rmSync(botDir, { recursive: true, force: true });
+});

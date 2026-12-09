@@ -54,13 +54,23 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
   // members at consolidatedListDays overdue (see appFlow.removalDue). `appOnly` is the 9 AM
   // automatic run — it removes app-flow members only, because the app already cut them off;
   // the old flow stays the operator's call through `overdue` / `kickall`.
-  function getRemovalList({ appOnly = false } = {}) {
+  // Not in any group by a fresh, complete scan (no hidden numbers): they already left, so
+  // nothing to remove. Was: ACTIVE rows of people long gone sat on the list with no DM ever
+  // sent (sachin2 1, abhi 2 on 09-12-2026). No scan, or a stale/partial one → listed as before.
+  const outOfGroups = (phone) => {
+    const sc = getScan();
+    if (!sc?.atMs?.() || sc.hidden() || Date.now() - sc.atMs() > 864e5) return false;
+    return !sc.phones().has(phone) && !inFree(phone);
+  };
+
+  function getRemovalList({ appOnly = false, left = null } = {}) {
     const all = store.getAll();
     const log_ = loadContactLog(config.botDir);   // fresh-start restart days
     return all
       .filter(m => {
         // Delayed members (paid-promise snooze) stay overdue but are hidden from the removal list.
         if (!removalDue(m, config, undefined, log_) || isDelayActive(m)) return false;
+        if (outOfGroups(m.phone)) { left?.push(m); return false; }
         return !appOnly || isAppFlow(m, config);
       })
       .map(m => ({ ...m, daysOverdue: Math.abs(daysFromToday(m.billingDate)) }))
@@ -288,8 +298,12 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
   // ── Public API ─────────────────────────────────────────────────────────────
 
   function handleRemoval() {
-    const list = getRemovalList();
-    if (list.length === 0) return `✅ No members overdue by ${config.overdue.consolidatedListDays}+ days.`;
+    const left = [];
+    const list = getRemovalList({ left });
+    const leftNote = left.length === 0 ? ''
+      : `\n\n👋 Already out of the groups, still ACTIVE on the sheet (${left.length}) — not listed above:\n`
+        + left.map(m => `   • ${m.name} • ${m.phone}`).join('\n');
+    if (list.length === 0) return `✅ No members overdue by ${config.overdue.consolidatedListDays}+ days.${leftNote}`;
 
     const activeState = loadState();
     const lines = list.map((m, i) =>
@@ -303,7 +317,7 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
       const done = activeState.members.filter(m => m.done).length;
       msg += `\n\n⚡ Kickall in progress: ${done}/${activeState.members.length} done`;
     }
-    return msg;
+    return msg + leftNote;
   }
 
   let _warnRunning = false;
