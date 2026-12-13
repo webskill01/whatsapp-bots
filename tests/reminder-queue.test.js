@@ -55,3 +55,15 @@ test('keepUpto leaves own-date members alone; maxDay balances the queue around t
   // k: catch-up on day 0, nudge 09-12 (day 3), final 10-12 (day 4)
   assert.equal(plan.load[3] >= 1 && plan.load[4] >= 1, true);
 });
+
+test('respread re-dates only queued members still waiting, at the new pace, in order', async () => {
+  const { respread } = await import('../scripts/reminder-queue.js');
+  const r = (phone, billingDate, extra = {}) => ({ phone, billingDate, status: 'ACTIVE', rowIndex: Number(phone.slice(-2)), ...extra });
+  const rows = [r('9000000003', '16-12-2026'), r('9000000001', '14-12-2026'), r('9000000002', '15-12-2026'),
+    r('9000000004', '12-12-2026'), r('9000000005', '17-12-2026', { status: 'REMOVED' }),
+    r('9000000006', '18-12-2026'), r('9000000007', '20-12-2026')];
+  const queued = new Set(['9000000001', '9000000002', '9000000003', '9000000004', '9000000005', '9000000006']);
+  const plan = respread(rows, queued, { from: '14-12-2026', per: 2, contacted: { '9000000001': '14-12-2026' } });
+  assert.deepEqual(plan.map(p => [p.member.phone, p.billingDate]),
+    [['9000000002', '14-12-2026'], ['9000000003', '14-12-2026'], ['9000000006', '15-12-2026']]);
+});

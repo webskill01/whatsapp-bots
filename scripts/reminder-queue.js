@@ -5,6 +5,9 @@
 //
 //   node scripts/reminder-queue.js bot-sachin2                       # dry run
 //   node scripts/reminder-queue.js bot-sachin2 --from=02-12-2026 --per=10 --apply
+//   node scripts/reminder-queue.js bot-sachin2 --respread --per=6 [--apply]   # faster pace
+//     Re-dates only members an earlier run queued (backups/<bot>-queue-*.json) whose date is
+//     still ahead and who got nothing yet, from --from on. Everyone else keeps their date.
 //
 // Who, in this order (each must be in the paid groups per bots/<bot>/group-scan.json):
 //   1. ACTIVE, unless they really paid: billing still ahead AND renewed in the last 60 days
@@ -96,6 +99,19 @@ export function planQueue(rows, inGroups, { from, per = 10, today, contacted = {
   return plan;
 }
 
+// Pure: re-date queued members still waiting (ACTIVE, date on/after `from`, no msg1 for that
+// date yet) at `per` a day from `from`, keeping their order. Nobody else moves.
+export function respread(rows, queued, { from, per, contacted = {} }) {
+  const start = parseDate(from).getTime();
+  return rows.filter(r => queued.has(r.phone) && r.status === 'ACTIVE' && !r.appPaidUntil
+      && (daysFromToday(r.billingDate, from) ?? -1) >= 0 && contacted[r.phone] !== r.billingDate)
+    .sort((a, b) => parseDate(a.billingDate) - parseDate(b.billingDate) || a.rowIndex - b.rowIndex)
+    .map((m, i) => ({ member: m, was: m.status, status: 'ACTIVE', billingDate: formatDate(new Date(start + Math.floor(i / per) * DAY)) }));
+}
+
+const queuedPhones = (dir, bot) => new Set(fs.readdirSync(dir).filter(f => f.startsWith(`${bot}-queue-`))
+  .flatMap(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).map(m => m.phone)));
+
 async function main() {
   const argv = process.argv.slice(2);
   const bot = argv.find(a => !a.startsWith('--'));
@@ -123,7 +139,9 @@ async function main() {
     ...(cfg.allowedNumbers || []).map(n => String(n).replace(/\D/g, '').slice(-10))]);
   const keepUpto = opt('keep-upto', null) === null ? null : Number(opt('keep-upto'));
   const maxDay = Number(opt('max-day', 0)) || null;
-  const plan = planQueue(rows, new Set(Object.keys(scan.phones)), { from, per, today, contacted, exclude, keepUpto, maxDay });
+  const plan = argv.includes('--respread')
+    ? respread(rows, queuedPhones(path.join(ROOT, 'backups'), bot), { from, per, contacted })
+    : planQueue(rows, new Set(Object.keys(scan.phones)), { from, per, today, contacted, exclude, keepUpto, maxDay });
 
   const count = (w) => plan.filter(p => p.was === w).length;
   console.log(`${bot}: ${plan.length} queued from ${from}, ${per}/day → last day ${plan.at(-1)?.billingDate || '-'}`);

@@ -94,6 +94,19 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
   const appMoney = appH && config.groupTrack === false;
   const trackerH = createTrackerHandlers(store, groupManager, config, log);
   const tracker = isTracker(config);
+  // add → the member usually taps the link and requests within minutes, and the operator
+  // forgets `approve`. Check that number's requests at +2 and +5 min (both: links go out
+  // in batches, so some groups are requested later).
+  function autoApprove(phone, delays = [2, 5]) {
+    if (phone?.length !== 10 || groupManager.manual || !delays.length) return;
+    setTimeout(async () => {
+      try {
+        const { approved } = await groupManager.approveByPhone(phone);
+        if (approved) log.info(`🤖 Auto-approved ${phone} (${approved} group(s))`);
+      } catch (err) { log.warn(`⚠️  Auto-approve ${phone} failed: ${err.message}`); }
+      autoApprove(phone, delays.slice(1).map(d => d - delays[0]));
+    }, delays[0] * 60e3).unref?.();
+  }
   // add / renewed → save the member as a WhatsApp contact on the number that DMs them
   // ("Name - DD", "Name - DD EC" for app payers). App ones are remembered by the intake so
   // app renewals rename them.
@@ -641,7 +654,9 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
           if (app && !appSync) return '❌ `add … app` is for the EaseCab app bot (bot-nitin) only.';
           const reply = await memberH.handleAdd([...head, ...tail], { app });
           if (!reply.startsWith('✅')) return reply;
-          const note = await contactFor(normPhone(head.filter(a => /^\+?\d{3,}$/.test(a)).join('')));
+          const addedPhone = normPhone(head.filter(a => /^\+?\d{3,}$/.test(a)).join(''));
+          autoApprove(addedPhone);
+          const note = await contactFor(addedPhone);
           const [first, ...rest] = reply.split('\n');
           return [first + note, ...rest].join('\n');
         }
