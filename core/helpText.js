@@ -94,6 +94,7 @@ Reminders go 5 days before, 2 days before and on the day. Unpaid → removed at 
     renewals: `💰 RENEWALS
 • renewed [phone]  →  ₹${fee}
 • renewed [phone] app  →  (bot-nitin) ₹149 paid to us: month on the app, stays app track
+• savecontacts DD-MM-YYYY  →  save the WhatsApp contact of everyone renewed since then, paced
 • renewed [phone] force  →  override same-month block
 • renewed [phone] 45  →  ₹${config.renewal.referralAmount}
 • renewed [phone] [day]  /  [day] 45

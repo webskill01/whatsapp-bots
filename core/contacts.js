@@ -1,4 +1,4 @@
-import { randomBetween, properName } from './globalConfig.js';
+import { randomBetween, properName, parseDate } from './globalConfig.js';
 
 // WhatsApp contact names the bots save, so the operator sees at a glance who is what:
 //   group member  → "Name - DD"     (DD = billing day)
@@ -39,6 +39,16 @@ export async function saveMemberContact(sock, member, log, dayTag = '') {
     log?.warn?.(`⚠️  Contact ${member.phone} not saved: ${err.message}`);
     return `\n⚠️ Contact not saved (${err.message})`;
   }
+}
+
+// Who really paid since `from` (DD-MM-YYYY), for `savecontacts`. reminder-queue.js stamps
+// LAST_RENEWED on rows it only re-queued, with PAID_LAST 0 — those never paid.
+export function renewedSince(members, from) {
+  const start = parseDate(from);
+  return members.filter(m => {
+    const d = parseDate(String(m.lastRenewed || '').slice(0, 10));
+    return d && d >= start && m.paidLast > 0 && m.billingDate && String(m.name || '').trim();
+  });
 }
 
 export const contactGap = () => new Promise(r => setTimeout(r, randomBetween(3000, 8000)));

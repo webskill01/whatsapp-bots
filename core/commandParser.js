@@ -3,7 +3,7 @@ import { createGroupManager } from './groupManager.js';
 import path from 'path';
 import { daysFromToday, normalizePhone as normPhone, getReferralsInBillingPeriod, todayStr, friendlyDate, sleep, isTracker, pickVariant, resolveWhatsAppJid, lidFor } from './globalConfig.js';
 import { createMemberHandlers } from './handlers/memberHandlers.js';
-import { saveMemberContact, contactLabel } from './contacts.js';
+import { saveMemberContact, contactLabel, renewedSince } from './contacts.js';
 import { groupView } from './appFlow.js';
 import { createRenewalHandlers } from './handlers/renewalHandlers.js';
 import { createLookupHandlers } from './handlers/lookupHandlers.js';
@@ -29,7 +29,7 @@ const SLOW_COMMANDS = new Set([
   'kick', 'remove', 'rejoin', 'sendlinks', 'links', 'refreshlinks', 'groupcheck', 'remind', 'renewed', 'advance',
   'warnall', 'kickall', 'notinsheet', 'leftmembers', 'stillin', 'kickghosts', 'diag',
   'dmlist', 'dmlist2', 'dmlist3', 'delayall', 'cloudapi', 'drip', 'ledger', 'checknum', 'checksend',
-  'platform', 'today', 'applist', 'appstats', 'groupscan', 'allnumbers', 'appclean', 'intake', 'groupadd',
+  'platform', 'today', 'applist', 'appstats', 'groupscan', 'allnumbers', 'appclean', 'intake', 'groupadd', 'savecontacts',
 ]);
 
 // A Sheets 403 is a Google-side problem, not a bot problem, but its raw message ("The
@@ -730,6 +730,22 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
           const reply = await renewalH.handleRenewed(ra);
           // Contact too when the row was already renewed (the panel got there first): they still paid.
           return store.findByPhone(rp) && !reply.startsWith('❌') ? reply + await contactFor(rp) : reply;
+        }
+        // Re-save everyone who renewed since a date (e.g. after a session without sync keys).
+        // Contact writes only, 20–40 s apart; stops at the first failure instead of pushing on.
+        case 'savecontacts': {
+          if (!/^\d{2}-\d{2}-\d{4}$/.test(args[0] || '')) return '❌ Format: savecontacts DD-MM-YYYY (everyone who renewed since that day)';
+          const list = renewedSince(store.getAll(), args[0]);
+          if (!list.length) return `ℹ️ No renewals since ${args[0]}.`;
+          const out = [];
+          for (let i = 0; i < list.length; i++) {
+            const note = await contactFor(list[i].phone);
+            out.push(`${list[i].phone}: ${note.trim() || '⚠️ not saved'}`);
+            if (!note.startsWith('\n📇')) { out.push('🛑 Stopped at the first failure.'); break; }
+            if (i < list.length - 1) await sleep(20000 + Math.random() * 20000);
+          }
+          const ok = out.filter(l => l.includes('📇')).length;
+          return `📇 *Contacts saved* — ${ok}/${list.length}\n${out.join('\n')}`;
         }
         case 'advance':    return renewalH.handleAdvance(mergePhoneFromStart(args));
         case 'due':        return renewalH.handleDue(args);
