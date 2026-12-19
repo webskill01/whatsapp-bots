@@ -186,6 +186,8 @@ function flexEnd(now, settings) {
 // Gap before the next send in flex mode. `remaining` members, one per send, re-asked every
 // tick so a mid-day payment loosens the rest of the day on its own.
 export function flexGapMs(remaining, now, settings, rand = Math.random) {
+  // Queue empty: one short wait to catch a rejection of the last send, then the day-end report.
+  if (remaining <= 0) return settings.gapFloorMs;
   const left = flexEnd(now, settings) - now.getTime();
   // Fits at the normal rate: 3 an hour, +0..20% wobble that only ever slows it down.
   if (remaining * settings.gapMinMs <= left) return Math.round(settings.gapMinMs * (1 + rand() * 0.2));

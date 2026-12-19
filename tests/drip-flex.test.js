@@ -39,3 +39,9 @@ test('squeezed gap never drops under the floor, even when hopeless', () => {
 test('a mid-day payment loosens the rest back to the normal rate', () => {
   assert.equal(flexGapMs(5, at(12), s, () => 0), 20 * MIN);
 });
+
+test('flex: nobody left → day-end report after the floor gap, not a full slow-pace gap', () => {
+  const s = dripSettings({ drip: { mode: 'auto', flex: true, startHour: 9, endHour: 21, perHour: 0.5, gapFloorMs: 300000 } });
+  const at = new Date(); at.setHours(20, 48, 0, 0);
+  assert.equal(flexGapMs(0, at, s), 300000);   // was ~2h: aayush2, 19-12-2026
+});
