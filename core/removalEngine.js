@@ -137,7 +137,7 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
   // groups the scan saw someone in.
   const groupsFor = (member) => [
     ...(config.appGroupId && member && isAppFlow(member, config)
-      ? [...config.paidGroups, config.appGroupId, ...(config.appExtraGroups || [])] : config.paidGroups),
+      ? [...config.paidGroups, config.appGroupId] : config.paidGroups),
     ...(member && isAppFlow(member, config) && inFree(member.phone) ? [freeGroup] : []),
   ];
 

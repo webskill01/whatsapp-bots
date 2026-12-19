@@ -140,6 +140,9 @@ export function buildDmList({
     if (isAppFlow(m, config, now)) {
       if (billingDay !== null || appCohort(m, asOf) !== cohort) continue;
       if (isDelayActive(m) || renewedOn(m, now)) continue;
+      // Never start the chat: only people who sent this number a template or whom it has
+      // reminded before (core/index.js wires this). The app itself reminds everyone.
+      if (!config.appRemindOk?.(String(m.phone))) continue;
       const stage = appStages[cohort];
       const fee = config.app?.price ?? renewalFee(config, false);
       const text = fill(templateFor(stage, config, { phone: m.phone, seq: seq++ }), m, fee);

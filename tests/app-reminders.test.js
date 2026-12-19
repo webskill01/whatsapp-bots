@@ -9,7 +9,7 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
 const config = {
   overdue: { autoReminderDays: 5, finalReminderDays: 6, consolidatedListDays: 7 },
   renewal: { fullAmount: 90 },
-  app: { price: 149 },
+  app: { price: 149 }, appRemindOk: () => true,   // everyone here sent a template (app-number.test.js covers the rule)
   messages: {
     reminder: ['QR {name}'], overdue: ['OVER {name}'], finalReminder: ['FINAL {name}'],
     appReminder: { due: ['D app groups {name} {date} {fee}'], after: ['AF app groups {name}'] },

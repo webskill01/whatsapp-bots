@@ -149,6 +149,9 @@ export function createAppIntake({ config, log, getSock, appSync, fleet, store, n
     return null;
   }
 
+  // Sent a template themselves (an operator `intake` does not count).
+  const wroteApp = (phone) => !!load().dms?.[phone];
+
   // Has this number DMed the template (or been put through `intake` by the operator)?
   function hasDm(phone) {
     const st = load();
@@ -371,5 +374,5 @@ export function createAppIntake({ config, log, getSock, appSync, fleet, store, n
     }
   };
 
-  return { handle, onUpsert, onPaid, manual, hasDm, auto, appPhoneOf, knows, link, remember };
+  return { handle, onUpsert, onPaid, manual, hasDm, wroteApp, auto, appPhoneOf, knows, link, remember };
 }

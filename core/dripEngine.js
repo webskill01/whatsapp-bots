@@ -281,6 +281,13 @@ export function catchupRows({ members, config, catchup = config.dripCatchup, con
   return out;
 }
 
+// App members whose reminder was held back today because we have no chat with them.
+export function noChatRows({ members, config }) {
+  const cfg = { ...config, appRemindOk: config.appNoChat };
+  return ['due', 'after'].flatMap(cohort => buildDmList({ members, config: cfg, cohort }).rows)
+    .filter(r => r.stage.startsWith('app_'));
+}
+
 function cohortRows({ members, config, cohort, contactLog, now }) {
   if (cohort === 'catchup') return catchupRows({ members, config, contactLog, now });
   if (cohort === 'fresh') return freshRows({ members, config, contactLog, now });
@@ -1115,7 +1122,11 @@ ${detail || ''}
     state.done = true;
     saveState(state);
     await store.refresh();
-    const left = countRemaining({ members: store.getAll(), config, pushed: state.pushed, contactLog: loadQrLog() });
+    const waiting = buildDripQueue({ members: store.getAll(), config, pushed: state.pushed, contactLog: loadQrLog() });
+    const left = waiting.length;
+    const noChat = noChatRows({ members: store.getAll(), config });
+    const byHand = (title, rows) => (rows.length > 0
+      ? `\n\n${title} (${rows.length}):\n${rows.map(r => `${r.name} — \`${r.phone}\` — ${labelFor(r)}`).join('\n')}` : '');
     // Numbers WhatsApp has no account for — nothing could be sent, and the fix is the number
     // in the sheet, not the member. Invisible before this line existed.
     const dead = state.unreachable || [];
@@ -1137,7 +1148,10 @@ ${detail || ''}
       (handed.length > 0
         ? `\n\n📤 *Handed to you as links* (${handed.length}):\n${handed.join('\n')}\n` +
           (state.linkOnly ? `Reason: ${state.linkOnlyReason}` : '')
-        : ''),
+        : '') +
+      byHand('⏳ *Not reached today*', waiting) +
+      byHand('🙈 *Skipped — no earlier chat with them*', noChat) +
+      (left + noChat.length > 0 ? '\n\nTo send one yourself: `dm [phone]` gives the ready message.' : ''),
     );
     log.info(`💧 ${auto ? 'Auto-send' : 'Drip'} finished — ${state.pushed.length} sent, ${left} unreached`);
   }

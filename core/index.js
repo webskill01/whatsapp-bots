@@ -54,6 +54,7 @@ import { createDmSocket, dmAuthExists } from './dmSocket.js';
 import { createAppClient } from './appClient.js';
 import { createAppSync } from './appSync.js';
 import { createFleetView, paidPing } from './fleetView.js';
+import { loadContactLog } from './appFlow.js';
 import { createGhostRemovalEngine } from './ghostRemovalEngine.js';
 // catchupEngine.js stays on disk but is deliberately NOT wired: every one of its stages
 // posts a group @mention message, which is the path being retired. Reminders are manual
@@ -221,6 +222,13 @@ export async function startBot(config, log, authDir) {
     afterTemplate: () => appGate?.gateRequests(),   // template / applink → decide a held request now
   }) : null;
   if (appIntake && dmSocket) dmSocket.onMessages(appIntake.onUpsert);
+  // App reminders (dmList.js): only people with a chat on this number, so they sent a
+  // template or got a reminder before.
+  const hasChat = (phone) => !!appIntake?.wroteApp(phone) || !!loadContactLog(config.botDir)[phone];
+  // .env NO_APP_REMINDER=phone,phone: on several bots' sheets, another bot reminds them.
+  const elsewhere = new Set((process.env.NO_APP_REMINDER || '').split(',').map(s => s.trim()).filter(Boolean));
+  config.appRemindOk = (phone) => !elsewhere.has(phone) && hasChat(phone);
+  config.appNoChat = (phone) => !elsewhere.has(phone) && !hasChat(phone);   // listed in the day-end report
   appSync?.start();
   groupScan?.start();
   // App users seen in config.appGroupId leave the paid groups, paced. Off until `appmove on`.
