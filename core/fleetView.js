@@ -31,6 +31,7 @@ export function paidPing(row, where, own = '', back = false) {
   // Removed earlier → WhatsApp blocks their link and join request; only an admin can add them.
   const removed = back || where.some(w => w.member.status === 'REMOVED')
     ? `\n   🚫 Was removed earlier — can't rejoin by link or request.\n   ➕ Add ${row.phone} to the app group directly from your phone.` : '';
+  if (row.extendedOnly) return `🎁 Plan extended, no payment — ${name} (${row.phone})${till ? ` ·${till}` : ''} (referral reward or admin)\n   Sheets: ${sheets}${removed}${next}`;
   const kind = row.paidCount > 1 ? '🔁 App renewal' : '💳 App payment';
   return `${kind} — ${name} (${row.phone})${row.lastAmount ? ` · ₹${row.lastAmount}` : ''}${till}\n   Sheets: ${sheets}${removed}${next}`;
 }

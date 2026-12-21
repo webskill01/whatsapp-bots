@@ -190,10 +190,10 @@ test('engine: a plan extended by hand (expiry later, lastPaidAt same) reaches on
   const paidAt = iso(-40);
   let answer = [row('9000000002', 5, { lastPaidAt: paidAt })];
   const client = { async memberships() { return { members: answer, truncated: false }; } };
-  const paid = [];
+  const paid = [], flags = [];
   const sync = createAppSync({
     config: { botDir, app: {} }, log: { warn() {}, info() {} }, store, client,
-    notify: async () => {}, linksFor: async () => 'L', onAppPaid: async (rows) => { paid.push(...rows.map(r => r.phone)); },
+    notify: async () => {}, linksFor: async () => 'L', onAppPaid: async (rows) => { paid.push(...rows.map(r => r.phone)); flags.push(...rows.map(r => r.extendedOnly)); },
   });
   await sync.tick();
   answer = [row('9000000002', 35, { lastPaidAt: paidAt })];   // EaseCab panel grant (02-12-2026)
@@ -201,4 +201,7 @@ test('engine: a plan extended by hand (expiry later, lastPaidAt same) reaches on
   assert.deepStrictEqual(paid, ['9000000002']);
   await sync.tick();
   assert.deepStrictEqual(paid, ['9000000002'], 'same expiry again → no repeat');
+  answer = [row('9000000002', 65, { lastPaidAt: iso(0) })];
+  await sync.tick();
+  assert.deepStrictEqual(flags, [true, false], 'extension flagged, a real payment is not');
 });

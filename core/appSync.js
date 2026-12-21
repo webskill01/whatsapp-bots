@@ -76,8 +76,8 @@ export function stalePending(members, notified) {
     && (daysFromToday(m.joinDate) ?? 0) <= -PENDING_GIVE_UP_DAYS);
 }
 
-// onAppPaid(rows): app rows whose lastPaidAt moved since the previous poll — every app
-// payment, whichever sheet (if any) the phone is on. bot-nitin uses it for the combined
+// onAppPaid(rows): app rows whose lastPaidAt moved since the previous poll, plus plans
+// extended without a payment (row.extendedOnly) — every app payment, whichever sheet (if any) the phone is on. bot-nitin uses it for the combined
 // fleet ping; with it set, this bot's own per-renewal ping is left to that handler.
 export function createAppSync({ config, log, store, client, notify, linksFor, onAppPaid = null }) {
   const stateFile = path.join(config.botDir || '.', 'app-sync-state.json');
@@ -107,9 +107,11 @@ export function createAppSync({ config, log, store, client, notify, linksFor, on
     const paid = [];
     for (const r of res.members) {
       const prev = snapshot.get(r.phone);
-      // A plan extended in the EaseCab panel moves expiresAt but not lastPaidAt — same news.
+      // A plan extended by a referral reward or the EaseCab panel moves expiresAt but not lastPaidAt — same news.
       const extended = prev?.expiresAt && r.expiresAt && new Date(r.expiresAt) > new Date(prev.expiresAt);
-      if (seeded && ((r.lastPaidAt && r.lastPaidAt !== prev?.lastPaidAt) || extended)) paid.push(r);
+      const newPay = r.lastPaidAt && r.lastPaidAt !== prev?.lastPaidAt;
+      // extendedOnly: referral reward or admin grant — lastAmount is an old payment, not this one.
+      if (seeded && (newPay || extended)) paid.push({ ...r, extendedOnly: !newPay });
       snapshot.set(r.phone, r);
     }
     lastPollAt = started;

@@ -218,6 +218,13 @@ test('payment ping says what to do: add if on no sheet, nothing if another bot\'
   assert.doesNotMatch(paidPing({ phone: '9000000001' }, own, 'bot-nitin'), /➕|ℹ️/);
 });
 
+test('payment ping: plan extended without a payment never shows the old amount', () => {
+  const own = [{ bot: 'bot-nitin', member: { name: 'Talwinder', status: 'ACTIVE' } }];
+  const ping = paidPing({ phone: '9000000001', paidCount: 1, lastAmount: 399, expiresAt: iso(70), extendedOnly: true }, own, 'bot-nitin');
+  assert.match(ping, /^🎁 Plan extended, no payment — Talwinder \(9000000001\) · till /);
+  assert.doesNotMatch(ping, /₹|App payment|App renewal/);
+});
+
 test('payment ping: renewal says so; removed earlier → add by hand to the app group', () => {
   const own = [{ bot: 'bot-nitin', member: { name: 'Manish', status: 'ACTIVE' } }];
   assert.match(paidPing({ phone: '9988617826', paidCount: 1 }, own, 'bot-nitin'), /^💳 App payment — Manish/);
