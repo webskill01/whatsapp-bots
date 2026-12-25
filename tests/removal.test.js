@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRemovalEngine } from '../core/removalEngine.js';
+import { createRemovalEngine, removalWaitMs } from '../core/removalEngine.js';
+import { loadConfig } from '../core/globalConfig.js';
 
 const log = { info() {}, warn() {}, error() {} };
 
@@ -238,5 +239,105 @@ test('removal list leaves out members a fresh scan finds in no group, and names 
   // A scan with hidden numbers can't prove anyone left: both stay listed.
   const partial = createRemovalEngine(makeConfig(botDir), log, () => null, store, () => [], null, { getScan: () => ({ ...scan, hidden: () => 3 }) });
   assert.match(partial.handleRemoval(), /\(2 members\)/);
+  fs.rmSync(botDir, { recursive: true, force: true });
+});
+
+// Wait for a condition, not a fixed time: a busy machine is slower than any guess.
+async function until(ok) {
+  for (let i = 0; i < 500 && !ok(); i++) await new Promise(r => setTimeout(r, 10));
+  assert.ok(ok(), 'timed out');
+}
+const stateOf = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'removal-state.json'), 'utf8')); } catch { return null; } };
+
+test('removalWaitMs: daytime only, stops at the daily cap, next start is the morning', () => {
+  const lim = { dailyCap: 30, startHour: 9, endHour: 21 };
+  const at = (h, m = 0) => new Date(2026, 11, 25, h, m);
+  const H = 3600e3;
+  assert.equal(removalWaitMs(undefined, 99, at(3)), 0, 'no config → no limit');
+  assert.equal(removalWaitMs(lim, 29, at(9)), 0);
+  assert.equal(removalWaitMs(lim, 29, at(20, 59)), 0);
+  assert.equal(removalWaitMs(lim, 0, at(21)), 12 * H);
+  assert.equal(removalWaitMs(lim, 30, at(15)), 18 * H, 'cap reached → tomorrow 9:00');
+  assert.equal(removalWaitMs(lim, 0, at(3)), 6 * H, 'before dawn → today 9:00');
+});
+
+test('kickall stops at the daily cap, says so once, and keeps the rest for the next day', async (t) => {
+  const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-'));
+  const store = makeStore([makeMember('9000000001'), makeMember('9000000002')]);
+  const removed = new Set(), notices = [];
+  const sock = { user: { id: 'me' }, async groupParticipantsUpdate(_g, [j]) { removed.add(j); } };
+  // One already removed today by an earlier run (kicked.json) → cap 1 is used up.
+  fs.writeFileSync(path.join(botDir, 'kicked.json'), JSON.stringify({ 9000000009: new Date().toISOString() }));
+  const config = { ...makeConfig(botDir), removal: { dailyCap: 1 } };
+  const engine = createRemovalEngine(config, log, () => sock, store, () => [], async m => { notices.push(m); });
+  t.after(() => engine.stopKickall());   // a failed assert must not leave a timer running
+  engine.kickall();
+  await until(() => notices.length);
+  assert.equal(removed.size, 0);
+  assert.equal(engine.kickallActive(), true, 'still running, waiting for the morning');
+  assert.equal(notices.filter(n => n.includes('paused')).length, 1);
+  engine.stopKickall();
+
+  // Yesterday's removals do not count: the next one goes ahead.
+  fs.writeFileSync(path.join(botDir, 'kicked.json'), JSON.stringify({ 9000000009: new Date(Date.now() - 864e5).toISOString() }));
+  engine.kickall();
+  await until(() => stateOf(botDir)?.currentIndex === 1);
+  assert.equal(removed.size, 1);
+  engine.stopKickall();
+  fs.rmSync(botDir, { recursive: true, force: true });
+});
+
+test('the 9 AM app run joins a kickall already going, next in line, even mid-removal', async (t) => {
+  const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-'));
+  const app = { ...makeMember('9000000003') };
+  app.appPaidUntil = app.billingDate;
+  const members = [makeMember('9000000001'), makeMember('9000000002')];
+  const store = makeStore(members);
+  let release, started = false;
+  const gate = new Promise(r => { release = r; });
+  const sock = { user: { id: 'me' }, async groupParticipantsUpdate() { started = true; await gate; } };
+  const engine = createRemovalEngine(makeConfig(botDir), log, () => sock, store, () => []);
+  t.after(() => engine.stopKickall());   // a failed assert must not leave a timer running
+  engine.kickall();
+  await until(() => started);   // 1st person is being removed right now
+  members.push(app);
+  assert.match(engine.kickall({ appOnly: true }), /Added to the running kickall/);
+  assert.match(engine.kickall({ appOnly: true }), /^✅/, 'not added twice');
+  release();
+  await until(() => stateOf(botDir)?.currentIndex === 1);
+  const st = stateOf(botDir);
+  assert.deepEqual(st.members.map(m => [m.phone, m.done]), [['9000000001', true], ['9000000003', false], ['9000000002', false]]);
+  assert.equal(st.currentIndex, 1);
+  engine.stopKickall();
+  fs.rmSync(botDir, { recursive: true, force: true });
+});
+
+test('stop kickall during a removal really stops it', async (t) => {
+  const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-'));
+  const store = makeStore([makeMember('9000000001'), makeMember('9000000002')]);
+  const notices = [];
+  let release, started = false;
+  const gate = new Promise(r => { release = r; });
+  const sock = { user: { id: 'me' }, async groupParticipantsUpdate() { started = true; await gate; } };
+  const engine = createRemovalEngine(makeConfig(botDir), log, () => sock, store, () => [], async m => { notices.push(m); });
+  t.after(() => engine.stopKickall());   // a failed assert must not leave a timer running
+  engine.kickall();
+  await until(() => started);
+  engine.stopKickall();
+  assert.match(engine.kickall(), /still finishing/);
+  release();
+  await until(() => notices.some(n => n.includes('kickall stopped')));
+  assert.equal(engine.kickallActive(), false);
+  fs.rmSync(botDir, { recursive: true, force: true });
+});
+
+test('every bot gets the removal limits, and config.json can override one of them', () => {
+  const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-'));
+  fs.writeFileSync(path.join(botDir, '.env'), 'OWNER_NUMBER=919000000000\nSHEET_ID=x\n');
+  fs.writeFileSync(path.join(botDir, 'service-account.json'), '{}');
+  const load = (c) => { fs.writeFileSync(path.join(botDir, 'config.json'), JSON.stringify(c)); return loadConfig(botDir).removal; };
+  const base = JSON.parse(fs.readFileSync(new URL('../bots/bot-abhi/config.json', import.meta.url), 'utf8'));
+  assert.deepEqual(load(base), { dailyCap: 30, startHour: 9, endHour: 21 });
+  assert.deepEqual(load({ ...base, removal: { dailyCap: 10 } }), { dailyCap: 10, startHour: 9, endHour: 21 });
   fs.rmSync(botDir, { recursive: true, force: true });
 });

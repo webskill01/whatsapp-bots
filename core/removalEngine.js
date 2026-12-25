@@ -19,6 +19,19 @@ function noteKicked(dir, phone) { const k = loadKicked(dir); k[String(phone)] = 
 const MIN_GAP_MS = 15 * 60 * 1000;
 const MAX_GAP_MS = 30 * 60 * 1000;
 
+// config.removal { dailyCap, startHour, endHour }: how long until the next removal may start,
+// 0 = now. Outside the hours, or at the cap, that is the next startHour. No config → no limit.
+export function removalWaitMs(limits, removedToday, now = new Date()) {
+  if (!limits) return 0;
+  const { dailyCap = Infinity, startHour = 0, endHour = 24 } = limits;
+  const h = now.getHours();
+  if (h >= startHour && h < endHour && removedToday < dailyCap) return 0;
+  const next = new Date(now);
+  next.setHours(startHour, 0, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  return next - now;
+}
+
 // appRowOf(phone) -> the app membership row; getScan() -> the group scan (phones, groupsOf, free,
 // admins, appGroup); appPhoneOf(phone) -> the app number a WhatsApp number signed up with.
 // Both set (app sync on) -> the 9 AM run also clears lapsed strays (strayRemovalDue).
@@ -114,6 +127,15 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
     }));
   };
 
+  // People removed today, across runs: kicked.json outlives a finished or stopped kickall.
+  // Strays and queued people are not in it, so those come from the run itself.
+  const removedToday = (state) => {
+    const today = formatDate(new Date());
+    const isToday = (iso) => formatDate(new Date(iso)) === today;
+    return Object.values(loadKicked(config.botDir)).filter(isToday).length
+      + state.members.filter(m => (m.stray || m.queued) && m.removedGroups > 0 && isToday(m.doneAt)).length;
+  };
+
   // Telegram first, WhatsApp only as the fallback.
   //
   // These progress notices used to go out as WhatsApp DMs to every admin JID — the exact
@@ -170,7 +192,7 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
     _running = true;
 
     try {
-      const state = loadState();
+      let state = loadState();
       if (!state?.active) return;
 
       if (index >= state.members.length) {
@@ -182,6 +204,21 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
         state.currentIndex = index + 1;
         saveState(state);
         scheduleNext(index + 1, 0);
+        return;
+      }
+
+      const wait = removalWaitMs(config.removal, removedToday(state));
+      if (wait > 0) {
+        const at = new Date(Date.now() + wait);
+        const left = state.members.filter(m => !m.done).length;
+        log.info(`🌙 Kickall paused — ${removedToday(state)} removed today, ${left} left, continues ${formatDate(at)} ${at.getHours()}:00`);
+        // Once per pause: every reconnect in the night comes through here again.
+        if (state.pausedUntil !== formatDate(at)) {
+          state.pausedUntil = formatDate(at);
+          saveState(state);
+          await notify(`🌙 Kickall paused for today — ${removedToday(state)} removed today, ${left} left.\nContinues by itself ${formatDate(at)} from ${at.getHours()}:00. "stop kickall" cancels.`);
+        }
+        scheduleNext(index, wait + randomBetween(0, 10 * 60 * 1000));
         return;
       }
 
@@ -197,6 +234,8 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
       // and reaching this person they may have renewed (billing pushed to future) or had
       // their status changed. Refresh the cache and skip anyone no longer overdue.
       await store.refresh();
+      state = loadState();   // the 9 AM run may have added people, or it was stopped
+      if (!state?.active) return;
       const fresh = store.findByPhone(member.phone);
       const isStillOverdue = (() => {
         if (member.queued) return queuedDue(member.phone, fresh);
@@ -257,7 +296,14 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
         if (removedCount > 0) noteKicked(config.botDir, member.phone);
       }
 
+      // Re-read: the removal took minutes. Stopped meanwhile → report this one, start nobody else.
+      state = loadState();
+      if (!state?.active) {
+        await notify(`🚫 ${member.name} (${member.phone}) — removed from ${removedCount}/${groups.length} groups (kickall stopped)`);
+        return;
+      }
       state.members[index].done = true;
+      state.members[index].doneAt = new Date().toISOString();
       state.members[index].removedGroups = removedCount;
       state.currentIndex = index + 1;
       if (removedCount > 0) state.totalRemoved = (state.totalRemoved || 0) + 1;
@@ -408,7 +454,9 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
 
   function kickall({ appOnly = false } = {}) {
     const existing = loadState();
-    if (existing?.active) return '⚠️ Kickall already running. Send "stop kickall" to cancel.';
+    if (existing?.active && !appOnly) return '⚠️ Kickall already running. Send "stop kickall" to cancel.';
+    // Just stopped, last person still being removed: a new list now would get that result.
+    if (_running && !existing?.active) return '⚠️ The last removal is still finishing — send it again in 3 minutes.';
 
     const list = getRemovalList({ appOnly });
     if (list.length === 0) {
@@ -416,23 +464,40 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
         : `✅ No members overdue by ${config.overdue.consolidatedListDays}+ days — nothing to kick.`;
     }
 
+    const entry = (m) => ({ name: m.name, phone: m.phone, daysOverdue: m.daysOverdue, done: false,
+      ...(m.stray ? { stray: true } : {}), ...(m.queued ? { queued: true, groups: m.groups } : {}) });
+    const clearQueue = () => { if (list.some(m => m.queued)) { try { fs.unlinkSync(queueFile); } catch { /* already gone */ } } };
+
+    // A capped kickall runs for days: the 9 AM app run joins it, next in line, instead of
+    // being refused until it ends.
+    if (existing?.active) {
+      const waiting = new Set(existing.members.filter(m => !m.done).map(m => m.phone));
+      const add = list.filter(m => !waiting.has(m.phone));
+      if (!add.length) return '✅ No expired app plans — nothing to remove.';
+      existing.members.splice(existing.currentIndex + (_running ? 1 : 0), 0, ...add.map(entry));
+      saveState(existing);
+      clearQueue();
+      return `🚫 Added to the running kickall, next in line — ${add.length} expired app plan(s):\n${add.map(m => `  • ${m.name} (${m.phone})`).join('\n')}`;
+    }
+
     const state = {
       active: true,
       startedAt: new Date().toISOString(),
-      members: list.map(m => ({ name: m.name, phone: m.phone, daysOverdue: m.daysOverdue, done: false,
-        ...(m.stray ? { stray: true } : {}), ...(m.queued ? { queued: true, groups: m.groups } : {}) })),
+      members: list.map(entry),
       currentIndex: 0,
       totalRemoved: 0,
     };
     saveState(state);
-    if (list.some(m => m.queued)) { try { fs.unlinkSync(queueFile); } catch { /* already gone */ } }
+    clearQueue();
     scheduleNext(0, 0);
 
     const avgGapMin = Math.round((MIN_GAP_MS + MAX_GAP_MS) / 2 / 60000);
     const estHours = ((list.length - 1) * avgGapMin / 60).toFixed(1);
+    const lim = config.removal;
+    const limitNote = lim ? `Only ${lim.startHour ?? 0}:00–${lim.endHour ?? 24}:00, up to ${lim.dailyCap ?? '∞'} a day — carries on each morning until the list is clear` : '';
     const memberList = list.map((m, i) => `  ${i + 1}. ${m.name} (${m.phone}) — ${m.queued ? 'queued by you' : `${m.daysOverdue}d overdue`}${m.stray ? ` (${m.status || 'no row'}, app lapsed)` : ''}`).join('\n');
 
-    return `🚫 Kickall started — ${list.length} members:\n${memberList}\n\nGap: 15–30 min per person\nEst. time: ~${estHours} hrs\nSend "stop kickall" to cancel.`;
+    return `🚫 Kickall started — ${list.length} members:\n${memberList}\n\nGap: 15–30 min per person\n${limitNote || `Est. time: ~${estHours} hrs`}\nSend "stop kickall" to cancel.`;
   }
 
   function stopKickall() {

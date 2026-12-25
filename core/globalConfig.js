@@ -23,6 +23,10 @@ export function loadConfig(botDir) {
   }
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
+  // Every bot: kickall removes in the daytime only, at most 30 a day (removalWaitMs).
+  // A bot's config.json `removal` overrides any of the three.
+  config.removal = { dailyCap: 30, startHour: 9, endHour: 21, ...config.removal };
+
   config.ownerNumber = process.env.OWNER_NUMBER || '';
   config.sheetId = process.env.SHEET_ID || '';
   config.botName = process.env.BOT_NAME || config.botName;
