@@ -365,25 +365,35 @@ export function createGroupManager(sock, config, log) {
   }
 
   async function _approveByPhone(phone) {
-    const pendingByGroup = await getAllPendingRequests();
-    let found = 0, approved = 0, failed = 0;
-    for (let i = 0; i < pendingByGroup.length; i++) {
-      const { groupId, groupName, pending } = pendingByGroup[i];
-      let reqId = null;
-      for (const p of pending) { reqId = pendingRequestId(p, phone); if (reqId) break; }
-      if (!reqId) continue;
-      found++;
-      try {
-        await sock.groupRequestParticipantsUpdate(groupId, [reqId], 'approve');
-        approved++;
-        log.info(`✅ Approved ${phone} in ${groupName}`);
-      } catch (err) {
-        failed++;
-        log.warn(`❌ Approve failed ${groupName}: ${err.message}`);
+    let found = 0, failed = 0;
+    const approved = await _approveWanted((ph) => ph === normalizePhone(phone), (ok) => { found++; if (!ok) failed++; });
+    return { found, approved: approved.get(normalizePhone(phone))?.length ?? 0, failed };
+  }
+
+  // Approve the pending requests of every phone wanted(phone) says yes to, one scan for all.
+  // Returns Map phone → [groupId approved in].
+  async function _approveWanted(wanted, onTry = () => {}) {
+    const approved = new Map();
+    let ops = 0;
+    for (const { groupId, groupName, pending } of await getAllPendingRequests()) {
+      for (const p of pending) {
+        if (_aborted) return approved;
+        const phone = requestPhone(p);
+        if (!phone || !wanted(phone)) continue;
+        if (ops++) await gapBetweenOps();
+        if (_aborted || !wanted(phone)) continue;
+        try {
+          await sock.groupRequestParticipantsUpdate(groupId, [p.jid || p.id], 'approve');
+          approved.set(phone, [...(approved.get(phone) || []), groupId]);
+          onTry(true);
+          log.info(`✅ Approved ${phone} in ${groupName}`);
+        } catch (err) {
+          onTry(false);
+          log.warn(`❌ Approve failed ${groupName}: ${err.message}`);
+        }
       }
-      if (i < pendingByGroup.length - 1) await gapBetweenOps();
     }
-    return { found, approved, failed };
+    return approved;
   }
 
   async function _rejectByPhone(phone) {
@@ -409,6 +419,7 @@ export function createGroupManager(sock, config, log) {
   }
 
   function approveByPhone(phone) { return enqueue(() => _approveByPhone(phone)); }
+  function approveWanted(wanted) { return enqueue(() => _approveWanted(wanted)); }
   function rejectByPhone(phone)  { return enqueue(() => _rejectByPhone(phone)); }
 
   // Send a sequence of messages to a member's number with a small gap between each.
@@ -431,5 +442,5 @@ export function createGroupManager(sock, config, log) {
     return { sent, failed };
   }
 
-  return { addToAllGroups, rejoinAdd, removeFromAllGroups, getInviteLinksForMissing, getAllInviteLinks, checkMembership, getAllPendingRequests, requestPhone, approveAllPendingRequests, rejectAllPendingRequests, approveByPhone, rejectByPhone, markAborted, sendToMember };
+  return { addToAllGroups, rejoinAdd, removeFromAllGroups, getInviteLinksForMissing, getAllInviteLinks, checkMembership, getAllPendingRequests, requestPhone, approveAllPendingRequests, rejectAllPendingRequests, approveByPhone, approveWanted, rejectByPhone, markAborted, sendToMember };
 }

@@ -119,6 +119,7 @@ export function createManualGroupManager(config, log) {
   async function approveAllPendingRequests() { throw new NoGroupAccessError('approve'); }
   async function rejectAllPendingRequests() { throw new NoGroupAccessError('reject'); }
   async function approveByPhone() { throw new NoGroupAccessError('approve'); }
+  async function approveWanted() { throw new NoGroupAccessError('approve'); }
   async function rejectByPhone() { throw new NoGroupAccessError('reject'); }
 
   // No socket to abort. Kept so the interface matches and callers stay transport-blind.
@@ -128,6 +129,6 @@ export function createManualGroupManager(config, log) {
     manual: true,
     addToAllGroups, rejoinAdd, removeFromAllGroups, getInviteLinksForMissing, getAllInviteLinks,
     checkMembership, getAllPendingRequests, approveAllPendingRequests, requestPhone: () => null,
-    rejectAllPendingRequests, approveByPhone, rejectByPhone, markAborted, sendToMember,
+    rejectAllPendingRequests, approveByPhone, approveWanted, rejectByPhone, markAborted, sendToMember,
   };
 }

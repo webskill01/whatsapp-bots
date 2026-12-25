@@ -25,6 +25,10 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
   };
   const inFlightAdds = new Set();
   const linkStore = createLinkStore(config, log);
+  // joinWatch approves for 3 days; a bot without a group session can't.
+  const joinNote = isTracker(config) || groupManager.manual
+    ? 'When they join, use:\napprove  (approves all pending across all groups)'
+    : '🤖 Their join requests from this number are approved automatically for 3 days.';
 
   // Cache first, live fetch only as a fallback. The live path costs two WhatsApp round trips
   // per group (24 for nitin's twelve) and the operator waits through every one of them before
@@ -211,7 +215,7 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
       const batches = buildLinkBatches({ links, batchSize, welcome });
 
       const head = `✅ ${name} added to sheet.\n📅 Billing: ${billingDate}${refNote}`;
-      const next = `\n\nWhen they join, use:\napprove  (approves all pending across all groups)`;
+      const next = `\n\n${joinNote}`;
 
       // Branch on LINKS, not batches: with no links but a welcome configured, batches is
       // still length 1 (the welcome alone), and saying "Send them the links" over a message
@@ -754,7 +758,7 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
     const note = member ? '' : `\nℹ️ ${phone} is not in the sheet.`;
     return `🔗 Links + welcome for ${who}${note}\n\n` +
       `${renderTapLinks(phone, batches, links.length, batchSize)}\n\n` +
-      `When they join, use:\napprove  (approves all pending across all groups)`;
+      joinNote;
   }
 
   async function handleRef(parts) {

@@ -80,7 +80,7 @@ export function mergePhoneFromStart(args) {
   return [phoneParts.join(''), ...args.slice(i)];
 }
 
-export function createCommandParser(store, groupManager, config, log, sock, botStartTime, trialEngine, removalEngine, ghostEngine, adminLids = new Set(), reminderSender = null, getSock = null, dripEngine = null, ledger = null, deliveryTracker = null, appSync = null, appClient = null, fleet = null, groupScan = null, appMove = null, appGate = null, appIntake = null, addSide = null) {
+export function createCommandParser(store, groupManager, config, log, sock, botStartTime, trialEngine, removalEngine, ghostEngine, adminLids = new Set(), reminderSender = null, getSock = null, dripEngine = null, ledger = null, deliveryTracker = null, appSync = null, appClient = null, fleet = null, groupScan = null, appMove = null, appGate = null, appIntake = null, addSide = null, joinWatch = null) {
   const memberH = createMemberHandlers(store, groupManager, config, log, appSync);
   // EaseCab app era. Absent (no APP_SYNC_URL) → every command below behaves as before.
   const appH = appSync ? createAppHandlers({ config, appSync, client: appClient, fleet, log, groupScan }) : null;
@@ -94,18 +94,10 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
   const appMoney = appH && config.groupTrack === false;
   const trackerH = createTrackerHandlers(store, groupManager, config, log);
   const tracker = isTracker(config);
-  // add → the member usually taps the link and requests within minutes, and the operator
-  // forgets `approve`. Check that number's requests at +2 and +5 min (both: links go out
-  // in batches, so some groups are requested later).
-  function autoApprove(phone, delays = [2, 5]) {
-    if (phone?.length !== 10 || groupManager.manual || !delays.length) return;
-    setTimeout(async () => {
-      try {
-        const { approved } = await groupManager.approveByPhone(phone);
-        if (approved) log.info(`🤖 Auto-approved ${phone} (${approved} group(s))`);
-      } catch (err) { log.warn(`⚠️  Auto-approve ${phone} failed: ${err.message}`); }
-      autoApprove(phone, delays.slice(1).map(d => d - delays[0]));
-    }, delays[0] * 60e3).unref?.();
+  // Links handed out for this phone → its join requests get approved as they arrive (joinWatch).
+  function watchLinks(phone, reply) {
+    if (String(reply).includes('chat.whatsapp.com')) joinWatch?.watch(normPhone(phone));
+    return reply;
   }
   // add / renewed → save the member as a WhatsApp contact on the number that DMs them
   // ("Name - DD", "Name - DD EC" for app payers). App ones are remembered by the intake so
@@ -655,7 +647,7 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
           const reply = await memberH.handleAdd([...head, ...tail], { app });
           if (!reply.startsWith('✅')) return reply;
           const addedPhone = normPhone(head.filter(a => /^\+?\d{3,}$/.test(a)).join(''));
-          autoApprove(addedPhone);
+          joinWatch?.watch(addedPhone);
           const note = await contactFor(addedPhone);
           const [first, ...rest] = reply.split('\n');
           return [first + note, ...rest].join('\n');
@@ -681,14 +673,14 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
           return memberH.handleApproveAll();
         case 'approveall': return memberH.handleApproveAll();
         case 'reject':
-          if (args.length > 0) return memberH.handleRejectPhone(mergePhoneFromStart(args));
+          if (args.length > 0) { joinWatch?.unwatch(normPhone(mergePhoneFromStart(args)[0])); return memberH.handleRejectPhone(mergePhoneFromStart(args)); }
           return memberH.handleRejectAll();
         case 'rejectall':  return memberH.handleRejectAll();
         case 'rejectstrangers': return memberH.handleRejectStrangers(args);
-        case 'links':      return memberH.handleLinks(mergePhoneFromStart(args));
+        case 'links':      return watchLinks(mergePhoneFromStart(args)[0] || '', await memberH.handleLinks(mergePhoneFromStart(args)));
         case 'refreshlinks': return memberH.handleRefreshLinks();
         case 'setlink':    return memberH.handleSetLink(args);
-        case 'sendlinks':  return memberH.handleSendLinks(mergePhoneFromStart(args));
+        case 'sendlinks':  return watchLinks(args.filter(a => a.toLowerCase() !== 'force').join(''), await memberH.handleSendLinks(mergePhoneFromStart(args)));
         case 'rejoin':     return memberH.handleRejoin(mergePhoneFromStart(args));
         case 'groupcheck': return memberH.handleGroupCheck(mergePhoneFromStart(args));
 
@@ -1181,5 +1173,5 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
 
   function noApp() { return '📱 App sync is off — set APP_SYNC_URL and APP_SYNC_TOKEN in this bot\'s .env and restart.'; }
 
-  return { parse, setOverdueList, runReport, linksReply: (phone) => memberH.linksReply(phone) };
+  return { parse, setOverdueList, runReport, linksReply: async (phone) => watchLinks(phone, await memberH.linksReply(phone)) };
 }

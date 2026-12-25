@@ -91,6 +91,7 @@ Thumbs.db
 # App-era runtime state (app sync cursor, WhatsApp group scan)
 bots/*/app-sync-state.json
 bots/*/group-scan.json
+bots/*/join-watch.json
 .superpowers/
 # EaseCab panel: secrets, data, build output
 panel/.env

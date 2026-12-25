@@ -49,6 +49,7 @@ import { createTrialRemovalEngine } from './trialRemovalEngine.js';
 import { createRemovalEngine } from './removalEngine.js';
 import { createAppMoveEngine } from './appMoveEngine.js';
 import { createAppGate } from './appGate.js';
+import { createJoinWatch } from './joinWatch.js';
 import { createAppIntake } from './appIntake.js';
 import { createDmSocket, dmAuthExists } from './dmSocket.js';
 import { createAppClient } from './appClient.js';
@@ -241,6 +242,12 @@ export async function startBot(config, log, authDir) {
       onApproved: (ph) => appIntake?.auto(appIntake.appPhoneOf(ph), ph) ?? null,
       appPhoneOf: (ph) => appIntake?.appPhoneOf(ph) ?? ph,
       knows: (ph) => appIntake?.knows(ph) ?? false }) : null;
+
+  // Links sent → that person's join requests are approved for 3 days (paid groups).
+  let groups = null;
+  const joinWatch = isTracker(config) || config.transport === 'telegram' ? null
+    : createJoinWatch({ config, log, store, getGroups: () => (sock?.user ? groups : null) });
+  joinWatch?.start();
 
   function destroySocket(reason) {
     if (!sock) return;
@@ -516,9 +523,10 @@ export async function startBot(config, log, authDir) {
       sock.ev.on('messages.upsert', forwarder.onUpsert);
 
       const groupManager = createGroupManager(sock, config, log);
+      groups = groupManager;
       commandParser = createCommandParser(store, groupManager, config, log, sock, BOT_START_TIME, trialEngine, removalEngine, ghostEngine, adminLids, reminderSender, getSock, dripEngine, ledger, deliveryTracker, appSync, appClient, fleet, groupScan, appMove, appGate, appIntake,
         // groupadd runs on the DM number: it has the saved contacts, the new ops number doesn't.
-        dmSocket ? { getSock: dmSocket.getSock, warmingUp: dmSocket.warmingUp } : { getSock, warmingUp });
+        dmSocket ? { getSock: dmSocket.getSock, warmingUp: dmSocket.warmingUp } : { getSock, warmingUp }, joinWatch);
 
       const syncContacts = (contacts) => {
         for (const c of contacts) {
