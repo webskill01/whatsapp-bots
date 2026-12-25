@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { planQueue } from '../scripts/reminder-queue.js';
 
 const m = (rowIndex, phone, status, billingDate, extra = {}) =>
@@ -61,9 +64,20 @@ test('respread re-dates only queued members still waiting, at the new pace, in o
   const r = (phone, billingDate, extra = {}) => ({ phone, billingDate, status: 'ACTIVE', rowIndex: Number(phone.slice(-2)), ...extra });
   const rows = [r('9000000003', '16-12-2026'), r('9000000001', '14-12-2026'), r('9000000002', '15-12-2026'),
     r('9000000004', '12-12-2026'), r('9000000005', '17-12-2026', { status: 'REMOVED' }),
-    r('9000000006', '18-12-2026'), r('9000000007', '20-12-2026')];
-  const queued = new Set(['9000000001', '9000000002', '9000000003', '9000000004', '9000000005', '9000000006']);
+    r('9000000006', '18-12-2026'), r('9000000007', '20-12-2026'),
+    // Paid after being queued: keeps the paid date. 09 last paid before it: still moves.
+    r('9000000008', '09-01-2027', { lastRenewed: '09-12-2026 12:13' }),
+    r('9000000009', '19-12-2026', { lastRenewed: '20-10-2026 10:00' })];
+  const queued = new Map([1, 2, 3, 4, 5, 6, 8, 9].map(n => [`900000000${n}`, '05-12-2026']));
   const plan = respread(rows, queued, { from: '14-12-2026', per: 2, contacted: { '9000000001': '14-12-2026' } });
   assert.deepEqual(plan.map(p => [p.member.phone, p.billingDate]),
-    [['9000000002', '14-12-2026'], ['9000000003', '14-12-2026'], ['9000000006', '15-12-2026']]);
+    [['9000000002', '14-12-2026'], ['9000000003', '14-12-2026'], ['9000000006', '15-12-2026'], ['9000000009', '15-12-2026']]);
+});
+
+test('queuedPhones keeps the first day a member was queued, not a later respread', async () => {
+  const { queuedPhones } = await import('../scripts/reminder-queue.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-'));
+  for (const d of [5, 13]) fs.writeFileSync(path.join(dir, `bot-x-queue-${new Date(2026, 11, d, 20).getTime()}.json`), '[{"phone":"9000000001"}]');
+  assert.equal(queuedPhones(dir, 'bot-x').get('9000000001'), '05-12-2026');
+  fs.rmSync(dir, { recursive: true });
 });

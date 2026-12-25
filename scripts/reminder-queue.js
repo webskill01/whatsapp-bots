@@ -7,7 +7,8 @@
 //   node scripts/reminder-queue.js bot-sachin2 --from=02-12-2026 --per=10 --apply
 //   node scripts/reminder-queue.js bot-sachin2 --respread --per=6 [--apply]   # faster pace
 //     Re-dates only members an earlier run queued (backups/<bot>-queue-*.json) whose date is
-//     still ahead and who got nothing yet, from --from on. Everyone else keeps their date.
+//     still ahead and who got nothing yet, from --from on. Everyone else keeps their date,
+//     including anyone who renewed since they were queued.
 //
 // Who, in this order (each must be in the paid groups per bots/<bot>/group-scan.json):
 //   1. ACTIVE, unless they really paid: billing still ahead AND renewed in the last 60 days
@@ -101,16 +102,21 @@ export function planQueue(rows, inGroups, { from, per = 10, today, contacted = {
 
 // Pure: re-date queued members still waiting (ACTIVE, date on/after `from`, no msg1 for that
 // date yet) at `per` a day from `from`, keeping their order. Nobody else moves.
+// queued: phone → day first queued. Renewed on or after that day = the date is a paid one
+// (13-12-2026: 25 paid members were pulled back to December and reminded again).
 export function respread(rows, queued, { from, per, contacted = {} }) {
   const start = parseDate(from).getTime();
-  return rows.filter(r => queued.has(r.phone) && r.status === 'ACTIVE' && !r.appPaidUntil
+  const paidSince = (r) => (daysFromToday(String(r.lastRenewed || '').slice(0, 10), queued.get(r.phone)) ?? -1) >= 0;
+  return rows.filter(r => queued.has(r.phone) && !paidSince(r) && r.status === 'ACTIVE' && !r.appPaidUntil
       && (daysFromToday(r.billingDate, from) ?? -1) >= 0 && contacted[r.phone] !== r.billingDate)
     .sort((a, b) => parseDate(a.billingDate) - parseDate(b.billingDate) || a.rowIndex - b.rowIndex)
     .map((m, i) => ({ member: m, was: m.status, status: 'ACTIVE', billingDate: formatDate(new Date(start + Math.floor(i / per) * DAY)) }));
 }
 
-const queuedPhones = (dir, bot) => new Set(fs.readdirSync(dir).filter(f => f.startsWith(`${bot}-queue-`))
-  .flatMap(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).map(m => m.phone)));
+// phone → day of the earliest backup they are in (newest first, so the oldest wins the Map).
+export const queuedPhones = (dir, bot) => new Map(fs.readdirSync(dir).filter(f => f.startsWith(`${bot}-queue-`))
+  .map(f => [Number(/-(\d+)\.json$/.exec(f)[1]), f]).sort((a, b) => b[0] - a[0])
+  .flatMap(([ms, f]) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).map(m => [m.phone, formatDate(new Date(ms))])));
 
 async function main() {
   const argv = process.argv.slice(2);
