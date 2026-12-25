@@ -70,10 +70,13 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
   // Not in any group by a fresh, complete scan (no hidden numbers): they already left, so
   // nothing to remove. Was: ACTIVE rows of people long gone sat on the list with no DM ever
   // sent (sachin2 1, abhi 2 on 09-12-2026). No scan, or a stale/partial one → listed as before.
-  const outOfGroups = (phone) => {
+  // The app group counts for app members: appGate leaves this bot's ACTIVE rows to us, so missing
+  // it here kept lapsed members in that group for good (14 of them on 25-12-2026).
+  const outOfGroups = (m) => {
     const sc = getScan();
     if (!sc?.atMs?.() || sc.hidden() || Date.now() - sc.atMs() > 864e5) return false;
-    return !sc.phones().has(phone) && !inFree(phone);
+    const inApp = config.appGroupId && isAppFlow(m, config) && sc.appGroup().has(m.phone);
+    return !sc.phones().has(m.phone) && !inFree(m.phone) && !inApp;
   };
 
   function getRemovalList({ appOnly = false, left = null } = {}) {
@@ -83,7 +86,7 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
       .filter(m => {
         // Delayed members (paid-promise snooze) stay overdue but are hidden from the removal list.
         if (!removalDue(m, config, undefined, log_) || isDelayActive(m)) return false;
-        if (outOfGroups(m.phone)) { left?.push(m); return false; }
+        if (outOfGroups(m)) { left?.push(m); return false; }
         return !appOnly || isAppFlow(m, config);
       })
       .map(m => ({ ...m, daysOverdue: Math.abs(daysFromToday(m.billingDate)) }))

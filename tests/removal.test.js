@@ -242,6 +242,23 @@ test('removal list leaves out members a fresh scan finds in no group, and names 
   fs.rmSync(botDir, { recursive: true, force: true });
 });
 
+test('a lapsed app member still in the app group is on the list and leaves that group too', async (t) => {
+  const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-'));
+  const app = (phone) => { const m = makeMember(phone); return { ...m, appPaidUntil: m.billingDate }; };
+  const store = makeStore([app('9000000001'), app('9000000002')]);
+  const scan = { atMs: () => Date.now(), hidden: () => 0, phones: () => new Map(), free: () => new Set(),
+    appGroup: () => new Set(['9000000001']), admins: () => new Set(), groupsOf: () => [] };
+  const left = [];
+  const sock = { user: { id: 'me' }, async groupParticipantsUpdate(g, [j]) { left.push([g, j.slice(2, 12)]); } };
+  const engine = createRemovalEngine({ ...makeConfig(botDir), appGroupId: 'app@g.us' }, log, () => sock, store, () => [], null, { getScan: () => scan });
+  t.after(() => engine.stopKickall());
+  assert.match(engine.handleRemoval(), /\(1 members\)[^]*9000000001[^]*Already out of the groups[^]*9000000002/);
+  engine.kickall({ appOnly: true });
+  await until(() => store.findByPhone('9000000001').status === 'REMOVED');
+  assert.ok(left.some(([g, p]) => g === 'app@g.us' && p === '9000000001'));
+  assert.equal(store.findByPhone('9000000002').status, 'ACTIVE');
+});
+
 // Wait for a condition, not a fixed time: a busy machine is slower than any guess.
 async function until(ok) {
   for (let i = 0; i < 500 && !ok(); i++) await new Promise(r => setTimeout(r, 10));
