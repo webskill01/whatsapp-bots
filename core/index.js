@@ -55,7 +55,7 @@ import { createDmSocket, dmAuthExists } from './dmSocket.js';
 import { createAppClient } from './appClient.js';
 import { createAppSync } from './appSync.js';
 import { createFleetView, paidPing } from './fleetView.js';
-import { loadContactLog } from './appFlow.js';
+import { loadContactLog, liveOnApp } from './appFlow.js';
 import { createGhostRemovalEngine } from './ghostRemovalEngine.js';
 // catchupEngine.js stays on disk but is deliberately NOT wired: every one of its stages
 // posts a group @mention message, which is the path being retired. Reminders are manual
@@ -144,7 +144,12 @@ export async function startBot(config, log, authDir) {
   const overdueEngine = createOverdueEngine(config, log, (t) => notifyTelegram(t, config.dripIds));
   const lidToPhoneJid = new Map();
   const adminLids = new Set();   // raw numeric LIDs of allowedNumbers, auto-resolved on connect
-  const trialEngine = createTrialRemovalEngine(config, log, getSock, broadcast, adminLids);
+  const trialEngine = createTrialRemovalEngine(config, log, getSock, broadcast, adminLids,
+    // appSync / appIntake are declared below; read only when a batch runs, long after boot.
+    config.appSyncUrl && config.appSyncToken ? {
+      ready: () => !!appSync?.snapshot().size,
+      live: (p) => liveOnApp(appSync.snapshot().get(p)) || liveOnApp(appSync.snapshot().get(appIntake?.appPhoneOf(p) ?? p)),
+    } : null);
 
   log.info('📊 Connecting to Google Sheets...');
   const sheetClient = await createSheetClient(config.serviceAccountPath, config.sheetId, log);

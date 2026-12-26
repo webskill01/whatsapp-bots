@@ -248,3 +248,35 @@ test('a finished day books tomorrow\'s window once, not the rest of today', asyn
   assert.match(notes.find(n => n.includes('continuing')), /3 batches/);
   fs.rmSync(botDir, { recursive: true, force: true });
 });
+
+test('free group: running app plan stays (LID too), ended plan goes; no app list → nobody goes', async () => {
+  const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trial-app-'));
+  const removed = [];
+  const participants = [
+    { id: '1@lid', phoneNumber: '918000000001@s.whatsapp.net' },   // paid
+    { id: '918000000002@s.whatsapp.net' },                         // paid
+    { id: '3@lid', phoneNumber: '918000000003@s.whatsapp.net' },   // plan ended / never paid
+  ];
+  const sock = {
+    user: { id: 'me' },
+    async groupMetadata() { return { participants: participants.filter(p => !removed.includes(p.id)) }; },
+    async sendMessage() {},
+    async groupParticipantsUpdate(_g, jids) { removed.push(jids[0]); },
+  };
+  const waits = [], due = [{ scheduledAt: new Date(Date.now() - 1000).toISOString(), done: false }];
+  const live = (p) => ['8000000001', '8000000002'].includes(p);
+  const make = (ready) => createTrialRemovalEngine(makeConfig(botDir), { ...log, warn: (m) => waits.push(m) }, () => sock, async () => {}, new Set(), { ready: () => ready, live });
+
+  const off = make(false);
+  writeState(botDir, due); off.resume();
+  assert.ok(await waitFor(() => waits.some(w => w.includes('app list not loaded'))));
+  assert.deepEqual(removed, []);
+  off.stopCommand();
+
+  const on = make(true);
+  writeState(botDir, due); on.resume();
+  assert.ok(await waitFor(() => removed.length && !fs.existsSync(path.join(botDir, 'trial-state.json'))), 'cycle ends: only paid people left');
+  assert.deepEqual(removed, ['3@lid']);
+  on.stopCommand();
+  fs.rmSync(botDir, { recursive: true, force: true });
+});
