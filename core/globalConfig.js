@@ -516,16 +516,16 @@ export function clampedBillingDate(year, month, day) {
   return new Date(year, month, Math.min(day, lastDay));
 }
 
-// Next billing date for a given billing day-of-month: the soonest date with that day
-// that falls STRICTLY after today (clamped for short months). Equivalent to
-// "most recent past occurrence of that day + 1 month". Used by `renewed`.
-// e.g. today 1 Jun, day 28 → 28 Jun (not 28 Jul). day 1 → 1 Jul (next cycle).
-export function nextBillingForDay(day) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  let candidate = clampedBillingDate(today.getFullYear(), today.getMonth(), day);
-  if (candidate <= today) {
-    candidate = clampedBillingDate(today.getFullYear(), today.getMonth() + 1, day);
+// Next billing date for a given billing day-of-month: the first date with that day MORE than
+// 7 days ahead (clamped for short months). Used by `renewed`.
+// e.g. today 1 Jun: day 28 → 28 Jun, day 1 → 1 Jul.
+// Within 7 days = they paid early: on 28 Dec "29" is 29 Jan. It used to give 29 Dec, so a
+// member who had just paid was due again the next morning (Kuldeep, 28-12-2026).
+export function nextBillingForDay(day, now = new Date()) {
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+  let candidate;
+  for (let i = 0; !candidate || candidate <= from; i++) {
+    candidate = clampedBillingDate(now.getFullYear(), now.getMonth() + i, day);
   }
   return candidate;
 }

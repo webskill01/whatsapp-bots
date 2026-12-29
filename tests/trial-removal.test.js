@@ -249,7 +249,7 @@ test('a finished day books tomorrow\'s window once, not the rest of today', asyn
   fs.rmSync(botDir, { recursive: true, force: true });
 });
 
-test('free group: running app plan stays (LID too), ended plan goes; no app list → nobody goes', async () => {
+test('free group: paying people stay (LID too), the rest go; app list not loaded → nobody goes', async () => {
   const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trial-app-'));
   const removed = [];
   const participants = [
@@ -264,8 +264,8 @@ test('free group: running app plan stays (LID too), ended plan goes; no app list
     async groupParticipantsUpdate(_g, jids) { removed.push(jids[0]); },
   };
   const waits = [], due = [{ scheduledAt: new Date(Date.now() - 1000).toISOString(), done: false }];
-  const live = (p) => ['8000000001', '8000000002'].includes(p);
-  const make = (ready) => createTrialRemovalEngine(makeConfig(botDir), { ...log, warn: (m) => waits.push(m) }, () => sock, async () => {}, new Set(), { ready: () => ready, live });
+  const has = (p) => ['8000000001', '8000000002'].includes(p);
+  const make = (ready) => createTrialRemovalEngine(makeConfig(botDir), { ...log, warn: (m) => waits.push(m) }, () => sock, async () => {}, new Set(), { ready: () => ready, has });
 
   const off = make(false);
   writeState(botDir, due); off.resume();

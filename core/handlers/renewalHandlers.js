@@ -87,7 +87,7 @@ export function createRenewalHandlers(store, config, log) {
         clampedBillingDate(currentBilling.getFullYear(), currentBilling.getMonth() + 1, currentBilling.getDate())
       );
     } else {
-      // Next billing = soonest occurrence of `day` strictly after today (clamped for short months).
+      // Next billing = first `day` more than 7 days ahead, so paying early never lands days away.
       // A specified day is treated as the member's anniversary day in the recent PAST, so on
       // 1 Jun "renewed X 28" → 28 Jun (this month), not 28 Jul. No day given → one month from today.
       const day = billingDay !== null ? billingDay : new Date().getDate();

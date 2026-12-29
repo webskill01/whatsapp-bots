@@ -358,3 +358,21 @@ test('every bot gets the removal limits, and config.json can override one of the
   assert.deepEqual(load({ ...base, removal: { dailyCap: 10 } }), { dailyCap: 10, startHour: 9, endHour: 21 });
   fs.rmSync(botDir, { recursive: true, force: true });
 });
+
+test('kickall takes an overdue group member out of the free group too, only if they are in it', async (t) => {
+  for (const [phone, want] of [['9000000001', ['g1@g.us', 'g2@g.us', 'free@g.us']], ['9000000002', ['g1@g.us', 'g2@g.us']]]) {
+    const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-free-'));
+    const config = { ...makeConfig(botDir), trial: { groupId: 'free@g.us' } };
+    const store = makeStore([makeMember(phone)]);
+    const removed = [];
+    const sock = { user: { id: 'me' }, async groupParticipantsUpdate(g) { removed.push(g); } };
+    const scan = { atMs: () => Date.now(), hidden: () => 0, phones: () => new Map([[phone, 2]]), groupsOf: () => [],
+      free: () => new Set(['9000000001']), admins: () => new Set(), appGroup: () => new Set() };
+    const engine = createRemovalEngine(config, log, () => sock, store, () => [], async () => {}, { getScan: () => scan });
+    t.after(() => { engine.stopKickall(); fs.rmSync(botDir, { recursive: true, force: true }); });
+    engine.kickall();
+    for (let i = 0; i < 200 && store.findByPhone(phone).status !== 'REMOVED'; i++) await new Promise(r => setTimeout(r, 25));
+    assert.deepEqual(removed, want);
+    assert.equal(store.findByPhone(phone).status, 'REMOVED');
+  }
+});

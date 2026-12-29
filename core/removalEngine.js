@@ -158,12 +158,13 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
     }
   }
 
-  // App-track members also leave config.appGroupId. appMoveEngine reuses this with just the
+  // Everyone also leaves the free group (paying is what kept them in it), app-track members
+  // config.appGroupId too. appMoveEngine reuses this with just the
   // groups the scan saw someone in.
   const groupsFor = (member) => [
     ...(config.appGroupId && member && isAppFlow(member, config)
       ? [...config.paidGroups, config.appGroupId] : config.paidGroups),
-    ...(member && isAppFlow(member, config) && inFree(member.phone) ? [freeGroup] : []),
+    ...(member && inFree(member.phone) ? [freeGroup] : []),
   ];
 
   async function removeMemberFromAllGroups(phone, groups = config.paidGroups) {

@@ -58,6 +58,17 @@ test('nextBillingForDay always lands strictly after today', () => {
   assert.ok(next.getDate() === todayDay || next.getDate() < todayDay);
 });
 
+test('nextBillingForDay: a day within 7 days means they paid early, so next month', () => {
+  const on = (y, m, d, day) => formatDate(nextBillingForDay(day, new Date(y, m - 1, d, 14, 33)));
+  assert.equal(on(2026, 12, 28, 29), '29-01-2027');  // the bug: gave 29-12-2026
+  assert.equal(on(2026, 12, 29, 29), '29-01-2027');
+  assert.equal(on(2026, 12, 29, 21), '21-01-2027');  // paid late, keeps their day
+  assert.equal(on(2026, 12, 28, 2), '02-02-2027');   // early across the month end
+  assert.equal(on(2026, 6, 1, 8), '08-07-2026');     // exactly 7 days
+  assert.equal(on(2026, 6, 1, 9), '09-06-2026');     // 8 days
+  assert.equal(on(2026, 1, 30, 31), '28-02-2026');   // short month
+});
+
 test('renewedOn matches both DD-MM-YYYY HH:MM and ISO timestamps', () => {
   assert.equal(renewedOn({ lastRenewed: '15-06-2026 10:30' }, '15-06-2026'), true);
   assert.equal(renewedOn({ lastRenewed: '2026-06-15T10:30:00.000Z' }, '15-06-2026'), true);

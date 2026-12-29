@@ -3,9 +3,9 @@ import path from 'path';
 import { randomBetween, sleep, normalizePhone, withAllTag } from './globalConfig.js';
 import { participantPhone } from './groupScan.js';
 
-// app { ready(), live(phone) }: people with a running app plan stay. removalEngine takes them out of
-// this group after the plan ends (strayRemovalDue). null = no app sync on this bot.
-export function createTrialRemovalEngine(config, log, getSock, notify, adminLids = new Set(), app = null) {
+// paid { ready(), has(phone) }: paying people stay — this bot's own members and running app plans.
+// removalEngine takes them out of this group once they lapse (kickall / strayRemovalDue).
+export function createTrialRemovalEngine(config, log, getSock, notify, adminLids = new Set(), paid = null) {
   const stateFile = path.join(config.botDir, 'trial-state.json');
   const tc = config.trial;
 
@@ -69,7 +69,7 @@ export function createTrialRemovalEngine(config, log, getSock, notify, adminLids
         const id = p.jid || p.id || '';
         if (!id || p.admin || self.includes(id.split(/[:@]/)[0]) || isWhitelisted(id)) return false;
         if (p.phoneNumber && isWhitelisted(p.phoneNumber)) return false;
-        if (app?.live(participantPhone(p))) return false;
+        if (paid?.has(participantPhone(p))) return false;
         return true;
       })
       .map(p => p.jid || p.id);
@@ -137,7 +137,7 @@ export function createTrialRemovalEngine(config, log, getSock, notify, adminLids
       }
 
       // App list not loaded yet (just booted, app down): can't tell who is paid, so wait.
-      if (app && !app.ready()) {
+      if (paid && !paid.ready()) {
         log.warn(`⏳ Trial batch ${batchIndex + 1} waits 10 min — app list not loaded`);
         _timeouts.push(setTimeout(() => runBatch(batchIndex), 10 * 60 * 1000));
         return;

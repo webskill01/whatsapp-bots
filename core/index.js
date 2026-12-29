@@ -145,11 +145,12 @@ export async function startBot(config, log, authDir) {
   const lidToPhoneJid = new Map();
   const adminLids = new Set();   // raw numeric LIDs of allowedNumbers, auto-resolved on connect
   const trialEngine = createTrialRemovalEngine(config, log, getSock, broadcast, adminLids,
-    // appSync / appIntake are declared below; read only when a batch runs, long after boot.
-    config.appSyncUrl && config.appSyncToken ? {
-      ready: () => !!appSync?.snapshot().size,
-      live: (p) => liveOnApp(appSync.snapshot().get(p)) || liveOnApp(appSync.snapshot().get(appIntake?.appPhoneOf(p) ?? p)),
-    } : null);
+    // store / appSync / appIntake are declared below; read only when a batch runs, long after boot.
+    {
+      ready: () => !appSync || appSync.snapshot().size > 0,
+      has: (p) => ['ACTIVE', 'SKIPPED'].includes(store.findByPhone(p)?.status)
+        || liveOnApp(appSync?.snapshot().get(p)) || liveOnApp(appSync?.snapshot().get(appIntake?.appPhoneOf(p) ?? p)),
+    });
 
   log.info('📊 Connecting to Google Sheets...');
   const sheetClient = await createSheetClient(config.serviceAccountPath, config.sheetId, log);
