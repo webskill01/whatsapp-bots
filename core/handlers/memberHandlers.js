@@ -369,25 +369,39 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
       `\n\n_Sheet only — nobody was removed from any group._`;
   }
 
+  // `skip` lets someone off for ONE month: same billing day, next month, still ACTIVE, so
+  // reminders and removal pick them up again on the new date. It used to mark them SKIPPED,
+  // which nothing ever ended: 42 people sat in the groups for months (29-12-2026).
   async function handleSkip(args) {
-    if (args.length < 2) return '❌ Missing arguments. Format: skip [phone] [reason]';
+    if (args.length < 1) return '❌ Missing arguments. Format: skip [phone] [reason]';
     const phone = normalizePhone(args[0]);
     if (phone.length !== 10) return '❌ Invalid number. Use 10 digits: skip 98551XXXXX reason';
-    const reason = args.slice(1).join(' ');
-
     const member = store.findByPhone(phone);
     if (!member) return `❌ No member found for ${args[0]}. Try: find [name]`;
+    if (!['ACTIVE', 'SKIPPED'].includes(member.status)) return `⚠️ ${member.name} is ${member.status} — skip only works for members in the groups.`;
+    const from = parseDate(member.billingDate);
+    if (!from) return `❌ ${member.name} has no readable billing date (${member.billingDate || 'blank'}). Fix that first with: renewed ${phone} [1-31]`;
 
-    // Advance billing date by one month so they aren't billed this cycle
-    const currentBilling = parseDate(member.billingDate);
-    let newBillingDate = member.billingDate;
-    if (currentBilling) {
-      const next = clampedBillingDate(currentBilling.getFullYear(), currentBilling.getMonth() + 1, currentBilling.getDate());
-      newBillingDate = formatDate(next);
-    }
+    // Counted from their own date each time, so a 31st clamped to 28 Feb is not stuck on 28.
+    let next;
+    for (let i = 1; !next || next <= new Date(); i++) next = clampedBillingDate(from.getFullYear(), from.getMonth() + i, from.getDate());
+    const billingDate = formatDate(next);
+    const reason = args.slice(1).join(' ');
+    await store.update(phone, { status: 'ACTIVE', skipReason: reason, billingDate, delayUntil: '' });
+    return `✅ ${member.name} skipped for this month.${reason ? `\nReason: ${reason}` : ''}\n📅 Next billing: ${member.billingDate} → ${billingDate}\n` +
+      `Reminders and removal start again then. Never charge them: skipalways ${phone}`;
+  }
 
-    await store.update(phone, { status: 'SKIPPED', skipReason: reason, billingDate: newBillingDate });
-    return `✅ ${member.name} marked SKIPPED — won't appear in auto-remove list.\nReason: ${reason}\n📅 Billing pushed to: ${newBillingDate}`;
+  // `skipalways` — group admins and special members: no reminders, never removed, until `unskip`.
+  async function handleSkipAlways(args) {
+    if (args.length < 2) return '❌ Missing arguments. Format: skipalways [phone] [reason]  (e.g. admin)';
+    const phone = normalizePhone(args[0]);
+    if (phone.length !== 10) return '❌ Invalid number. Use 10 digits: skipalways 98551XXXXX admin';
+    const member = store.findByPhone(phone);
+    if (!member) return `❌ No member found for ${args[0]}. Try: find [name]`;
+    const reason = args.slice(1).join(' ');
+    await store.update(phone, { status: 'SKIPPED', skipReason: reason, delayUntil: '' });
+    return `✅ ${member.name} is skipped for good — no reminders, never removed.\nReason: ${reason}\nTo undo: unskip ${phone}`;
   }
 
   async function handleDelay(args) {
@@ -480,7 +494,9 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
     if (member.status !== 'SKIPPED') return `⚠️ ${member.name} is ${member.status}, not SKIPPED.`;
 
     await store.update(phone, { status: 'ACTIVE', skipReason: '' });
-    return `✅ ${member.name} reverted to ACTIVE.`;
+    const d = daysFromToday(member.billingDate);
+    return `✅ ${member.name} reverted to ACTIVE.\n📅 Billing: ${member.billingDate || 'blank'}` +
+      (d !== null && d < 0 ? ` — ${-d} days overdue, so kickall can list them. One month free instead: skip ${phone}` : '');
   }
 
   // `refreshlinks` — pull every group's current invite code and cache it. Run this once
@@ -888,5 +904,5 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
     return `✅ Rejected ${phone} in ${rejected}/${found} group(s)${failed > 0 ? ` (${failed} failed)` : ''}`;
   }
 
-  return { handleAdd, handleSilentAdd, handleKick, handleRemove, handleSkip, handleUnskip, handleDelay, handleDelayAll, handleLinks, handleRefreshLinks, handleSetLink, handleGroupCheck, handleApproveAll, handleRejectAll, handleApprovePhone, handleRejectStrangers, handleRejectPhone, handleSendLinks, linksReply, handleRejoin, handleRef, handleRefs };
+  return { handleAdd, handleSilentAdd, handleKick, handleRemove, handleSkip, handleSkipAlways, handleUnskip, handleDelay, handleDelayAll, handleLinks, handleRefreshLinks, handleSetLink, handleGroupCheck, handleApproveAll, handleRejectAll, handleApprovePhone, handleRejectStrangers, handleRejectPhone, handleSendLinks, linksReply, handleRejoin, handleRef, handleRefs };
 }

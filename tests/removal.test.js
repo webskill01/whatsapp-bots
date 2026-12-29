@@ -171,8 +171,8 @@ test('kickall({ appOnly }) also runs the kick queue once, skipping anyone now pa
 });
 
 // Strays: a lapsed app plan (2+ days) with no ACTIVE row here — MOVED, REMOVED, no row, a
-// SKIPPED row whose skip ended before the plan — leaves the paid and free groups it is in.
-// Rows stay as they are. Live (also via a linked app number), recent, skipped-ahead, app-group
+// tracker row — leaves the paid and free groups it is in.
+// Rows stay as they are. Live (also via a linked app number), recent, SKIPPED (skipalways), app-group
 // members (appGate's) and admins stay.
 test('kickall({ appOnly }) removes lapsed app plans with no ACTIVE row from paid and free groups', async () => {
   const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-'));
@@ -181,8 +181,8 @@ test('kickall({ appOnly }) removes lapsed app plans with no ACTIVE row from paid
   const row = (phone, status, billingDate = '01-01-2026') => ({ name: `N${phone.slice(-2)}`, phone, status, billingDate, delayUntil: '' });
   const members = [
     row('9000000001', 'MOVED'), row('9000000002', 'MOVED'), row('9000000003', 'MOVED'), row('9000000005', 'MOVED'),
-    row('9000000006', 'SKIPPED', '01-01-2026'),   // skip ended long before the plan → stray
-    row('9000000007', 'SKIPPED', '01-01-2099'),   // skipped past the plan → kept
+    row('9000000006', 'SKIPPED', '01-01-2026'),   // skipalways: kept, whatever its date
+    row('9000000007', 'SKIPPED', '01-01-2099'),
     row('9000000008', 'REMOVED'),
     row('9000000011', 'PENDING_APP'),
   ];
@@ -212,12 +212,13 @@ test('kickall({ appOnly }) removes lapsed app plans with no ACTIVE row from paid
     { appRowOf: (p) => app.get(p), getScan: () => scan, appPhoneOf: (p) => (p === '9000000011' ? '8000000011' : p) });
 
   const reply = engine.kickall({ appOnly: true });
-  assert.match(reply, /Kickall started — 3 members/);
-  for (const p of ['9000000001', '9000000006', '9000000009']) assert.match(reply, new RegExp(p));
+  assert.match(reply, /Kickall started — 2 members/);
+  assert.doesNotMatch(reply, /9000000006/);
+  for (const p of ['9000000001', '9000000009']) assert.match(reply, new RegExp(p));
   assert.match(reply, /9000000009\) — 4d overdue \(no row, app lapsed\)/);
   await new Promise(r => setTimeout(r, 100));
   const first = removed[0].split(' ')[1];
-  const want = { '919000000001@s.whatsapp.net': ['g2@g.us', 'free@g.us'], '919000000006@s.whatsapp.net': ['g1@g.us'], '919000000009@s.whatsapp.net': ['free@g.us'] }[first];
+  const want = { '919000000001@s.whatsapp.net': ['g2@g.us', 'free@g.us'], '919000000009@s.whatsapp.net': ['free@g.us'] }[first];
   assert.deepEqual(removed.map(r => r.split(' ')[0]), want, 'only the groups they are in, free group included');
   assert.equal(store.findByPhone('9000000001').status, 'MOVED', 'row stays as it is');
   assert.equal(store.findByPhone('9000000006').status, 'SKIPPED');

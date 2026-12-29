@@ -79,7 +79,9 @@ Reminders go 5 days before, 2 days before and on the day. Unpaid → removed at 
 • rejoin [phone] / [phone] [day]
 • kick [phone]
 • remove [phone] [phone2] ...  →  sheet only, no group calls (they already left)
-• skip [phone] [reason]  /  unskip [phone]
+• skip [phone] [reason]  →  free for ONE month: billing moves to next month, then normal again
+• skipalways [phone] [reason]  →  admins / special members: no reminders, never removed
+• unskip [phone]  →  end skipalways
 • delay [phone] [days]  →  hide from removal list N days (still overdue; default 1)
 • delayall [days]  →  preview delaying EVERYONE overdue (billing dates unchanged)
 • delayall [days] confirm  →  apply it

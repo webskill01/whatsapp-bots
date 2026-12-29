@@ -36,19 +36,14 @@ export function liveOnApp(row, nowIso = new Date().toISOString()) {
 // A lapsed app plan with no ACTIVE row on this bot (ACTIVE rows go through removalDue):
 // MOVED (the bot they moved to clears only its own groups), REMOVED, PENDING_APP, tracker
 // rows, or no row at all. Out of this bot's groups two days after the plan ended, like the
-// app track. Kept: delayed rows, and a SKIPPED row whose skip runs past the plan's end (the
-// operator's call). member may be null. No app row → never paid there, not ours to judge.
+// app track. Kept: delayed rows and SKIPPED ones (`skipalways`: admins, special members).
+// member may be null. No app row → never paid there, not ours to judge.
 export function strayRemovalDue(member, appRow, today = todayStr()) {
-  if (member?.status === 'ACTIVE' || !appRow?.expiresAt || liveOnApp(appRow)) return false;
+  if (['ACTIVE', 'SKIPPED'].includes(member?.status) || !appRow?.expiresAt || liveOnApp(appRow)) return false;
   if (member && isDelayActive(member)) return false;
   const end = formatDate(appRow.expiresAt);
   const d = daysFromToday(end, today);
-  if (d === null || d > -2) return false;
-  if (member?.status === 'SKIPPED') {
-    const skip = parseDate(member.billingDate), e = parseDate(end);
-    return !!(skip && e && skip < e);
-  }
-  return true;
+  return d !== null && d <= -2;
 }
 
 export function isAppFlow(member, config, today = todayStr()) {

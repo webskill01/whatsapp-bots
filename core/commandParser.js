@@ -665,6 +665,7 @@ export function createCommandParser(store, groupManager, config, log, sock, botS
         // Sheet only, no group calls — for the ones who already left. See handleRemove.
         case 'remove':     return memberH.handleRemove(args);
         case 'skip':       return memberH.handleSkip(mergePhoneFromStart(args));
+        case 'skipalways': return memberH.handleSkipAlways(mergePhoneFromStart(args));
         case 'unskip':     return memberH.handleUnskip(mergePhoneFromStart(args));
         case 'delay':      return memberH.handleDelay(mergePhoneFromStart(args));
         case 'delayall':   return memberH.handleDelayAll(args);

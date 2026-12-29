@@ -619,7 +619,7 @@ export function createReportHandlers(store, config, botStartTime, log, ledger = 
     const lines = skipped.map((m, i) =>
       `${i + 1}. ${m.name} • ${m.phone}${m.skipReason ? `\n   Reason: ${m.skipReason}` : ''}`
     ).join('\n');
-    return `⏭️ SKIPPED MEMBERS (${skipped.length}):\n\n${lines}\n\nTo unskip: unskip [phone]`;
+    return `⏭️ SKIPPED FOR GOOD (${skipped.length}):\n\n${lines}\n\nOne month only: skip [phone]\nBack to normal: unskip [phone]`;
   }
 
   // Tracker bots get their own help: listing renewal commands that would be refused is

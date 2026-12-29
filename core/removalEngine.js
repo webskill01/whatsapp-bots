@@ -369,7 +369,7 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
     ).join('\n');
 
     let msg = `🚫 REMOVAL LIST — ${config.overdue.consolidatedListDays}+ days overdue (${list.length} members):\n\n${lines}\n\n`;
-    msg += `Actions:\n• warnall — send final warning to all\n• kickall — bulk removal (15–30 min/person)\n• skip [phone] [reason] — exclude\n• renewed [phone] — mark as paid`;
+    msg += `Actions:\n• warnall — send final warning to all\n• kickall — bulk removal (15–30 min/person)\n• skip [phone] [reason] — free for one month\n• skipalways [phone] [reason] — never remove (admins)\n• renewed [phone] — mark as paid`;
 
     if (activeState?.active) {
       const done = activeState.members.filter(m => m.done).length;
