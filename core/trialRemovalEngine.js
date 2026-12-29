@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { randomBetween, sleep, normalizePhone, withAllTag } from './globalConfig.js';
+import { removeParticipant, randomBetween, sleep, normalizePhone, withAllTag } from './globalConfig.js';
 import { participantPhone } from './groupScan.js';
 
 // paid { ready(), has(phone) }: paying people stay — this bot's own members and running app plans.
@@ -181,7 +181,7 @@ export function createTrialRemovalEngine(config, log, getSock, notify, adminLids
         const currentSock = getSock();
         if (!currentSock?.user) { log.warn('⚠️  Socket lost mid-batch — stopping'); break; }
         try {
-          await currentSock.groupParticipantsUpdate(tc.groupId, [toRemove[i]], 'remove');
+          await removeParticipant(currentSock, tc.groupId, toRemove[i]);
           removed++;
           log.info(`🚫 Trial removed: ${toRemove[i]}`);
         } catch (err) {

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { sleep, randomBetween, normalizePhone } from './globalConfig.js';
+import { removeParticipant, sleep, randomBetween, normalizePhone } from './globalConfig.js';
 
 const MIN_GAP_MS = 15 * 60 * 1000;
 const MAX_GAP_MS = 30 * 60 * 1000;
@@ -90,7 +90,7 @@ export function createGhostRemovalEngine(config, log, getSock, store, notify) {
       const sock = getSock();
       if (!sock?.user) { log.warn('⚠️  Ghost kick: socket lost mid-removal'); interrupted = true; break; }
       try {
-        await sock.groupParticipantsUpdate(config.paidGroups[i], [jid], 'remove');
+        await removeParticipant(sock, config.paidGroups[i], jid);
         removedCount++;
         log.info(`🚫 Ghost removed ${phone} from group ${i + 1}/${config.paidGroups.length}`);
       } catch (err) {

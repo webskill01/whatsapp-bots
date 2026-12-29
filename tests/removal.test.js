@@ -359,6 +359,30 @@ test('every bot gets the removal limits, and config.json can override one of the
   fs.rmSync(botDir, { recursive: true, force: true });
 });
 
+test('a refused removal is retried once for just those groups, and never marked REMOVED while still in one', async (t) => {
+  for (const [name, refuse, want] of [['clears on retry', 1, 'REMOVED'], ['keeps refusing', 9, 'ACTIVE']]) {
+    const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-refused-'));
+    const store = makeStore([makeMember('9000000001')]);
+    const calls = []; const notes = [];
+    const sock = { user: { id: 'me' }, async groupParticipantsUpdate(g) {
+      calls.push(g);
+      const n = calls.filter(x => x === g).length;
+      return [{ status: g === 'g2@g.us' && n <= refuse ? '403' : g === 'g1@g.us' ? '404' : '200' }];
+    } };
+    const real = globalThis.setTimeout;   // the 15–30 min gap before the retry, skipped
+    t.mock.method(globalThis, 'setTimeout', (fn, ms, ...a) => real(fn, ms > 60000 ? 0 : ms, ...a));
+    const engine = createRemovalEngine(makeConfig(botDir), log, () => sock, store, () => [], async (x) => { notes.push(x); });
+    engine.kickall();
+    for (let i = 0; i < 200 && !notes.some(n => /complete/.test(n)); i++) await new Promise(r => real(r, 25));
+    t.mock.restoreAll();
+    fs.rmSync(botDir, { recursive: true, force: true });
+    assert.deepEqual(calls, ['g1@g.us', 'g2@g.us', 'g2@g.us'], name);
+    assert.equal(store.findByPhone('9000000001').status, want, name);
+    assert.match(notes[0], /Will try again/);
+    assert.equal(notes.some(n => /Not marked REMOVED/.test(n)), want === 'ACTIVE', name);
+  }
+});
+
 test('kickall takes an overdue group member out of the free group too, only if they are in it', async (t) => {
   for (const [phone, want] of [['9000000001', ['g1@g.us', 'g2@g.us', 'free@g.us']], ['9000000002', ['g1@g.us', 'g2@g.us']]]) {
     const botDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rem-free-'));

@@ -530,6 +530,13 @@ export function nextBillingForDay(day, now = new Date()) {
   return candidate;
 }
 
+// Remove one person from one group; throws unless they are really out. WhatsApp can refuse a
+// person without failing the call: it answers with a status for them (404 = not in the group).
+export async function removeParticipant(sock, groupId, jid) {
+  const status = String((await sock.groupParticipantsUpdate(groupId, [jid], 'remove'))?.[0]?.status ?? '200');
+  if (status !== '200' && status !== '404') throw new Error(`WhatsApp refused (${status})`);
+}
+
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 // Human-readable date for messages: "27 May" format

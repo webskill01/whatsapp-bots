@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { daysFromToday, sleep, randomBetween, normalizePhone, resolveWhatsAppJid, isDelayActive, formatDate } from './globalConfig.js';
+import { daysFromToday, sleep, randomBetween, normalizePhone, resolveWhatsAppJid, isDelayActive, formatDate, removeParticipant } from './globalConfig.js';
 import { removalDue, isAppFlow, loadContactLog, strayRemovalDue, liveOnApp } from './appFlow.js';
 
 // kicked.json { phone: iso } — who kickall removed, so a payment right after can send the link
@@ -171,21 +171,23 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
     const jid = `91${normalizePhone(phone)}@s.whatsapp.net`;
     let removedCount = 0;
     let interrupted = false;
+    const failed = [];
     for (let i = 0; i < groups.length; i++) {
       const currentSock = getSock();
       if (!currentSock?.user) { log.warn('⚠️  Kickall: socket lost mid-removal'); interrupted = true; break; }
       try {
-        await currentSock.groupParticipantsUpdate(groups[i], [jid], 'remove');
+        await removeParticipant(currentSock, groups[i], jid);
         removedCount++;
         log.info(`🚫 Removed ${phone} from group ${i + 1}/${groups.length}`);
       } catch (err) {
-        log.warn(`⚠️  Kickall remove failed group ${i + 1}: ${err.message}`);
+        failed.push(groups[i]);
+        log.warn(`⚠️  Kickall remove failed ${phone} group ${i + 1}: ${err.message}`);
       }
       if (i < groups.length - 1) {
         await sleep(randomBetween(config.rateLimits.groupOpGapMinMs, config.rateLimits.groupOpGapMaxMs));
       }
     }
-    return { removedCount, interrupted };
+    return { removedCount, interrupted, failed };
   }
 
   async function processOneMember(index) {
@@ -272,8 +274,8 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
 
       log.info(`🚫 Kickall [${index + 1}/${state.members.length}]: ${member.name} (${member.phone})`);
 
-      const groups = member.queued ? member.groups : member.stray ? strayGroups(member.phone) : groupsFor(fresh);
-      const { removedCount, interrupted } = await removeMemberFromAllGroups(member.phone, groups);
+      const groups = member.retry || member.queued ? member.groups : member.stray ? strayGroups(member.phone) : groupsFor(fresh);
+      const { removedCount, interrupted, failed } = await removeMemberFromAllGroups(member.phone, groups);
 
       // Socket dropped partway through this member's group loop — they were only partially
       // processed. Do NOT mark them done/REMOVED: leave index where it is so resume() retries the
@@ -286,7 +288,10 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
 
       // A stray's row stays as it is (a MOVED row turned REMOVED would make app sync re-activate
       // it here on renewal). A queued person with no row, or already REMOVED, has nothing to write.
-      if (member.queued) {
+      // Still in a group → the row stays as it is, so the next kickall lists them again.
+      if (failed.length) {
+        if (removedCount > 0) noteKicked(config.botDir, member.phone);
+      } else if (member.queued) {
         if (fresh && fresh.status !== 'REMOVED' && fresh.status !== 'MOVED') {
           try { await store.update(member.phone, { status: 'REMOVED' }); }
           catch (err) { log.warn(`⚠️  Kickall store update failed [${member.name}]: ${err.message}`); }
@@ -309,12 +314,15 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
       state.members[index].done = true;
       state.members[index].doneAt = new Date().toISOString();
       state.members[index].removedGroups = removedCount;
+      // WhatsApp refused some groups: one more try for just those, at the end of this run.
+      if (failed.length && !member.retry) state.members.push({ ...member, done: false, retry: true, groups: failed });
       state.currentIndex = index + 1;
-      if (removedCount > 0) state.totalRemoved = (state.totalRemoved || 0) + 1;
+      if (!failed.length) state.totalRemoved = (state.totalRemoved || 0) + 1;
       saveState(state);
 
       await notify(
         `🚫 Kickall [${index + 1}/${state.members.length}]: ${member.name} (${member.phone}) — removed from ${removedCount}/${groups.length} groups${member.stray ? ` (${fresh?.status || 'no row'}, app lapsed)` : ''}`
+        + (!failed.length ? '' : `\n⚠️ Still in ${failed.length} group(s), WhatsApp refused. ${member.retry ? `Not marked REMOVED. Check the bot is admin there, then: kick ${member.phone}` : 'Will try again at the end of this run.'}`)
       );
 
       if (index + 1 < state.members.length) {
@@ -341,8 +349,8 @@ export function createRemovalEngine(config, log, getSock, store, getBroadcastJid
   async function finishKickall(state) {
     clearTimeouts();
     deleteState();
-    log.info(`✅ Kickall complete — ${state.totalRemoved}/${state.members.length} removed`);
-    await notify(`✅ Kickall complete!\nRemoved: ${state.totalRemoved}/${state.members.length} members.`);
+    log.info(`✅ Kickall complete — ${state.totalRemoved}/${state.members.filter(m => !m.retry).length} removed`);
+    await notify(`✅ Kickall complete!\nRemoved: ${state.totalRemoved}/${state.members.filter(m => !m.retry).length} members.`);
   }
 
   // ── Public API ─────────────────────────────────────────────────────────────

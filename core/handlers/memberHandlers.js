@@ -332,7 +332,7 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
       if (!wasRemoved) await store.update(phone, { status: 'REMOVED' });
       const note = wasRemoved ? ' (already REMOVED in sheet)' : '';
       let reply = `✅ Removed ${member.name} from ${removed.length}/${config.paidGroups.length} groups${note}`;
-      if (failed.length > 0) reply += `\n⚠️ Failed ${failed.length} groups — sheet still marked REMOVED.`;
+      if (failed.length > 0) reply += `\n⚠️ Failed ${failed.length} groups — sheet still marked REMOVED. Try again: kick ${phone}`;
       return reply;
     }
 

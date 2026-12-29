@@ -1,4 +1,4 @@
-import { randomBetween, sleep, normalizePhone } from './globalConfig.js';
+import { randomBetween, sleep, normalizePhone, removeParticipant } from './globalConfig.js';
 
 export function createGroupManager(sock, config, log) {
   const { paidGroups, rateLimits } = config;
@@ -112,7 +112,7 @@ export function createGroupManager(sock, config, log) {
       }
       const groupId = paidGroups[i];
       try {
-        await sock.groupParticipantsUpdate(groupId, [jid], 'remove');
+        await removeParticipant(sock, groupId, jid);
         removed.push(groupId);
         log.info(`✅ Removed from ${groupId}`);
       } catch (err) {
