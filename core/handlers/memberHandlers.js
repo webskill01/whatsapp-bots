@@ -1,4 +1,4 @@
-import { normalizePhone, formatDate, todayStr, parseDate, getReferralsInBillingPeriod, clampedBillingDate, daysFromToday, overdueCohort, isTracker, pickVariant, friendlyDate } from '../globalConfig.js';
+import { normalizePhone, formatDate, todayStr, parseDate, getReferralsInBillingPeriod, clampedBillingDate, nextBillingForDay, daysFromToday, overdueCohort, isTracker, pickVariant, friendlyDate } from '../globalConfig.js';
 import { buildLinkBatches, renderTapLinks } from '../linkShare.js';
 import { waMeLink } from '../manualGroupManager.js';
 import { createLinkStore } from '../linkStore.js';
@@ -124,7 +124,7 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
     try {
       const now = new Date();
       const day = billingDay ?? now.getDate();
-      const billingDate = formatDate(clampedBillingDate(now.getFullYear(), now.getMonth() + 1, day));
+      const billingDate = formatDate(nextBillingForDay(day));
 
       // Compute refCreditDate before add if backdating — pins referral to referrer's PREVIOUS billing window
       let refCreditDate = '';
@@ -281,7 +281,7 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
     try {
       const now = new Date();
       const day = billingDay ?? now.getDate();
-      const billingDate = formatDate(clampedBillingDate(now.getFullYear(), now.getMonth() + 1, day));
+      const billingDate = formatDate(nextBillingForDay(day));
 
       await store.add({
         name,
@@ -329,11 +329,16 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
 
     if (member) {
       const wasRemoved = member.status === 'REMOVED';
+      // Refused, or the connection dropped halfway: still in a group, so the row stays as it is.
+      // Nothing tried at all = WhatsApp is offline: the sheet half is still recorded, as before.
+      const left = config.paidGroups.length - removed.length;
+      if (left > 0 && removed.length + failed.length > 0) {
+        return `⚠️ ${member.name} removed from ${removed.length}/${config.paidGroups.length} groups — still in ${left}.\n` +
+          `Sheet not changed (${member.status}). Check the bot is admin there, then try again: kick ${phone}`;
+      }
       if (!wasRemoved) await store.update(phone, { status: 'REMOVED' });
       const note = wasRemoved ? ' (already REMOVED in sheet)' : '';
-      let reply = `✅ Removed ${member.name} from ${removed.length}/${config.paidGroups.length} groups${note}`;
-      if (failed.length > 0) reply += `\n⚠️ Failed ${failed.length} groups — sheet still marked REMOVED. Try again: kick ${phone}`;
-      return reply;
+      return `✅ Removed ${member.name} from ${removed.length}/${config.paidGroups.length} groups${note}`;
     }
 
     // Not in sheet — removed from groups only, no sheet update
@@ -675,7 +680,7 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
   }
 
   async function handleRejoin(args) {
-    if (args.length < 1) return '❌ Format: rejoin [phone]  or  rejoin [phone] [date 1-31]';
+    if (args.length < 1) return '❌ Format: rejoin [phone]  or  rejoin [phone] [date 1-31] [paid]';
     const phone = normalizePhone(args[0]);
     if (phone.length !== 10) return '❌ Invalid number. Format: rejoin 98551XXXXX';
 
@@ -691,9 +696,10 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
     const isReactivation = member.status === 'REMOVED';
 
     let billingDay = null;
-    if (isReactivation && args[1] && /^\d{1,2}$/.test(args[1]) && parseInt(args[1]) >= 1 && parseInt(args[1]) <= 31) {
-      billingDay = parseInt(args[1]);
-    }
+    // Money only when the operator says so: it used to book the joining fee on every rejoin.
+    const isPaid = args.slice(1).some(a => a.toLowerCase() === 'paid');
+    const dayArg = args.slice(1).find(a => /^\d{1,2}$/.test(a) && +a >= 1 && +a <= 31);
+    if (isReactivation && dayArg) billingDay = parseInt(dayArg);
 
     inFlightAdds.add(phone);
     try {
@@ -702,19 +708,19 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
       if (isReactivation) {
         const now = new Date();
         const day = billingDay ?? now.getDate();
-        billingDate = formatDate(clampedBillingDate(now.getFullYear(), now.getMonth() + 1, day));
+        billingDate = formatDate(nextBillingForDay(day));
         await store.update(phone, {
           status: 'ACTIVE',
           billingDate,
           joinDate: todayStr(),
-          paidLast: config.joining.fee,
+          paidLast: isPaid ? config.joining.fee : 0,
           skipReason: '',
         });
       }
       log.info(`♻️  Reactivating ${member.name} (${phone}) in sheet [${isReactivation ? 'reactivation' : 'addsilent flow'}]`);
 
       let reply = isReactivation
-        ? `✅ ${member.name} reactivated in sheet.\n📅 Billing: ${billingDate}`
+        ? `✅ ${member.name} reactivated in sheet.\n📅 Billing: ${billingDate}\n💰 ${isPaid ? `₹${config.joining.fee} recorded` : `No payment recorded (if they paid, use: rejoin [phone] paid)`}`
         : `✅ ${member.name} sheet updated.\n📅 Billing: ${billingDate}`;
 
       reply += `\n\n👆 Now manually add ${member.name} (${phone}) to all groups from your WhatsApp.`;

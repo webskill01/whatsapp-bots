@@ -76,7 +76,7 @@ Reminders go 5 days before, 2 days before and on the day. Unpaid → removed at 
 • add [Name] [phone] app  →  (bot-nitin) paid ₹149 to us: app track, month on the app given by hand
 • add / renewed also save their WhatsApp contact: "Name - DD" (app: "Name - DD EC")
 • addsilent [Name] [phone]  →  sheet only, no links, NOT counted as new member
-• rejoin [phone] / [phone] [day]
+• rejoin [phone] / [phone] [day]  →  add "paid" to record the joining fee, else ₹0
 • kick [phone]
 • remove [phone] [phone2] ...  →  sheet only, no group calls (they already left)
 • skip [phone] [reason]  →  free for ONE month: billing moves to next month, then normal again
