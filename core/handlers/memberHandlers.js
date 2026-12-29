@@ -13,6 +13,10 @@ export function appPitch(config, phone) {
   return `${line}\n${config.app?.playStoreUrl || ''}`.trim();
 }
 
+// `add … app`: they paid us, so the month is given by hand, which needs their app ID first
+// (29-12-2026: four had paid and had no app ID). Operator's own words.
+export const appIdMessage = (config) => `${config.app?.playStoreUrl || ''}\nEh apni app da link aa Veerji iste id bnake dss deyo mein membership shuru krwa dena`.trim();
+
 export function createMemberHandlers(store, groupManager, config, log, appSync = null) {
   // appCheck: ask the app whether a number already paid (then it joins on the app track).
   // appMode: app-only bot (groupTrack:false, e.g. abhi) — unpaid adds wait as PENDING_APP.
@@ -198,7 +202,10 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
       if (app) {
         const appLink = config.appGroupLink ? `\n\n📲 App group: ${config.appGroupLink}` : '';
         return `✅ ${name} added (app) — ₹${config.app?.price ?? 149} paid to us, till ${friendlyDate(until)}.\n` +
-          `👉 Give them the month on the app till ${until}.${refNote}\n\n${await linksReply(phone)}${appLink}`;
+          `👉 Give them the month on the app till ${until}.${refNote}\n\n` +
+          // Already on a running plan → they have an ID.
+          (paid ? '' : `📱 Send them the app link first — 1 tap:\n${waMeLink(phone, appIdMessage(config))}\n\n`) +
+          `${await linksReply(phone)}${appLink}`;
       }
       // No links until they pay: the app sync pings with the links the moment it sees it.
       if (appMode) {

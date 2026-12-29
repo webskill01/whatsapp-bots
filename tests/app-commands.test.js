@@ -270,7 +270,7 @@ test('ALL_NUMBERS: keeps A-F, adds the app columns, appends phones it lacks', ()
 
 test('add … app on bot-nitin: paid us 149 → app track a month out, links in the reply', async () => {
   const store = memStore();
-  const cfg = { ...config(), botName: 'bot-nitin', groupTrack: undefined, app: { price: 149 } };
+  const cfg = { ...config(), botName: 'bot-nitin', groupTrack: undefined, app: { price: 149, playStoreUrl: 'https://play.google.com/store/apps/details?id=com.easecab.app' } };
   const reply = await createMemberHandlers(store, groupManager, cfg, log, fakeSync(null)).handleAdd(['Ravi', '9000000001'], { app: true });
   const r = store.rows[0];
   assert.strictEqual(r.status, 'ACTIVE');
@@ -278,6 +278,8 @@ test('add … app on bot-nitin: paid us 149 → app track a month out, links in 
   assert.strictEqual(r.appPaidUntil, r.billingDate);
   assert.ok(daysFromToday(r.billingDate) >= 28);
   assert.match(reply, /Give them the month on the app/);
+  const sent = decodeURIComponent(reply.match(/https:\/\/wa\.me\/919000000001\?text=(\S+)/)[1]);
+  assert.strictEqual(sent, 'https://play.google.com/store/apps/details?id=com.easecab.app\nEh apni app da link aa Veerji iste id bnake dss deyo mein membership shuru krwa dena');
   assert.match(reply, /chat\.whatsapp\.com/);
 });
 
@@ -290,4 +292,5 @@ test('add … app after the admin gave the month (free members): ₹149 ours, ap
   assert.match(store.rows[0].refLog, /direct app/);
   assert.strictEqual(store.rows[0].appPaidUntil, ddmm(30));
   assert.match(reply, /added \(app\) — ₹149 paid to us/);
+  assert.doesNotMatch(reply, /app link first/, 'already has an app ID');
 });
