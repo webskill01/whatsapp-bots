@@ -72,7 +72,7 @@ export function mergePhoneFromStart(args) {
   // Stop once the number is whole (12 digits after +91, else 10): "+91 79869 19009 149 app"
   // used to glue the 149 on and fail as an invalid number (02-12-2026).
   const want = /^\+|^91$/.test(args[0]) ? 12 : 10;
-  while (i < args.length && (/^\+\d+$/.test(args[i]) || /^\d{3,}$/.test(args[i])) && phoneParts.join('').length < want) {
+  while (i < args.length && ((i === 0 && args[i] === '91') || /^\+\d+$/.test(args[i]) || /^\d{3,}$/.test(args[i])) && phoneParts.join('').length < want) {
     phoneParts.push(args[i].replace(/\D/g, ''));
     i++;
   }

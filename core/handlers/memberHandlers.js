@@ -90,6 +90,8 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
         break;
       }
     }
+    // "Simranpreet 91 98789 77186": a country code without its + is not part of the name.
+    if (mutableArgs.length > 1 && mutableArgs.at(-1) === '91' && phoneParts.join('').length === 10) mutableArgs.pop();
 
     if (phoneParts.length === 0) return '❌ Format: add [name] [phone]  or  add [name] [phone] [date 1-31]';
 
@@ -268,6 +270,8 @@ export function createMemberHandlers(store, groupManager, config, log, appSync =
         break;
       }
     }
+    // "Simranpreet 91 98789 77186": a country code without its + is not part of the name.
+    if (mutableArgs.length > 1 && mutableArgs.at(-1) === '91' && phoneParts.join('').length === 10) mutableArgs.pop();
 
     if (phoneParts.length === 0) return '❌ Format: addsilent [Name] [phone]';
     const phone = normalizePhone(phoneParts.join(''));

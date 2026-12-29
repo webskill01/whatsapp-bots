@@ -31,6 +31,14 @@ test('addsilent: a day just ahead means next month, never days away', async () =
   assert.equal(row().billingDate, formatDate(nextBillingForDay(new Date().getDate())));
 });
 
+test('add / addsilent: 91 without a + stays out of the name', async () => {
+  for (const args of [['Simranpreet', '91', '98789', '77186'], ['Simranpreet', '+91', '98789', '77186'], ['Simranpreet', '91', '9878977186', '15']]) {
+    const { h, row } = setup(null);
+    await h.handleSilentAdd(args);
+    assert.deepEqual([row().name, row().phone], ['Simranpreet', '9878977186'], args.join(' '));
+  }
+});
+
 test('kick: still in a group (refused or cut off) → row unchanged; out of all, or WhatsApp offline → REMOVED', async () => {
   for (const [result, want] of [
     [{ removed: ['g1'], failed: [{ groupId: 'g2', reason: 'x' }] }, 'ACTIVE'],
